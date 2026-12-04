@@ -167,6 +167,50 @@ export function summarisePeriodPerformance(
   return { return_pct: twr.period_return_pct, days, start_ts: twr.start_ts, funded_in_period, target_pct: target, verdict }
 }
 
+interface HistoryLike {
+  timestamp: number[]
+  equity: Array<number | null>
+  profit_loss?: Array<number | null>
+  profit_loss_pct?: Array<number | null>
+}
+
+/** US trading date (YYYY-MM-DD) of a unix-seconds instant. */
+function tradingDate(sec: number): string {
+  return new Date(sec * 1000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+}
+
+/**
+ * Adds the live account value as the chart's final point, so the chart and the return match the account value shown
+ * above it. Alpaca's history ends at the latest bar (for daily bars, today's bar holds the previous close until the
+ * day is processed). Daily: today's bar is replaced by the live value, otherwise the live value is appended.
+ * Hourly: a bar from the last 5 minutes is replaced, otherwise appended. P/L fields for the live point are null.
+ * Returns the history unchanged (live: false) when the live value is missing or older than the last bar. Pure.
+ */
+export function withLivePoint<H extends HistoryLike>(
+  history: H,
+  liveEquity: number | null | undefined,
+  nowSec: number,
+  timeframe: '1H' | '1D',
+): { history: H; live: boolean } {
+  const n = history.timestamp.length
+  if (typeof liveEquity !== 'number' || !Number.isFinite(liveEquity) || liveEquity <= 0 || n === 0) return { history, live: false }
+  const lastTs = history.timestamp[n - 1]
+  if (!Number.isFinite(lastTs) || lastTs > nowSec) return { history, live: false }
+  const replace = timeframe === '1D' ? tradingDate(lastTs) === tradingDate(nowSec) : nowSec - lastTs < 300
+  const keep = replace ? n - 1 : n
+  const extend = <T,>(arr: T[] | undefined, v: T): T[] | undefined => (arr === undefined ? undefined : [...arr.slice(0, keep), v])
+  return {
+    history: {
+      ...history,
+      timestamp: [...history.timestamp.slice(0, keep), nowSec],
+      equity: [...history.equity.slice(0, keep), liveEquity],
+      ...(history.profit_loss ? { profit_loss: extend(history.profit_loss, null) } : {}),
+      ...(history.profit_loss_pct ? { profit_loss_pct: extend(history.profit_loss_pct, null) } : {}),
+    },
+    live: true,
+  }
+}
+
 /** Index of the first funded point (equity > 0), so the chart can drop the flat $0 stretch before funding. */
 export function firstFundedIndex(equity: Array<number | null>): number {
   return Math.max(0, equity.findIndex(v => v !== null && v > 0))
