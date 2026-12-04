@@ -3,6 +3,7 @@ import {
   computeAllocationDrift,
   computeDayChange,
   firstFundedIndex,
+  withLivePoint,
   summarisePeriodPerformance,
   formatSignedPct,
   formatSignedUsd,
@@ -282,5 +283,40 @@ describe('inProgressRunId', () => {
     expect(inProgressRunId({ id: 'r', status: 'complete', run_at: '2026-11-20T11:59:00Z' }, now)).toBeNull()
     expect(inProgressRunId(null, now)).toBeNull()
     expect(inProgressRunId({ id: 'r', status: 'running', run_at: 'bad' }, now)).toBeNull()
+  })
+})
+
+describe('withLivePoint', () => {
+  const DAY = 86_400
+  // 00:00 New York on 3 and 4 Dec 2026 (05:00 UTC)
+  const D3 = Date.UTC(2026, 11, 3, 5) / 1000
+  const D4 = Date.UTC(2026, 11, 4, 5) / 1000
+  const evening = Date.UTC(2026, 11, 4, 23, 47) / 1000 // 18:47 New York, 4 Dec
+
+  it("replaces today's daily bar (which still holds the previous close) with the live value", () => {
+    const h = { timestamp: [D3, D4], equity: [99_500, 99_077.44], profit_loss: [0, -422.56] }
+    const r = withLivePoint(h, 98_670.48, evening, '1D')
+    expect(r.live).toBe(true)
+    expect(r.history.equity).toEqual([99_500, 98_670.48])
+    expect(r.history.timestamp).toEqual([D3, evening])
+    expect(r.history.profit_loss).toEqual([0, null])
+  })
+
+  it('appends the live value when the last bar is from an earlier day', () => {
+    const h = { timestamp: [D3 - DAY, D3], equity: [100, 101] }
+    const r = withLivePoint(h, 102, evening, '1D')
+    expect(r.history.equity).toEqual([100, 101, 102])
+  })
+
+  it('appends to hourly bars unless the last bar is under 5 minutes old', () => {
+    const h = { timestamp: [evening - 7200, evening - 3600], equity: [100, 101] }
+    expect(withLivePoint(h, 102, evening, '1H').history.equity).toEqual([100, 101, 102])
+    expect(withLivePoint(h, 102, evening - 3600 + 120, '1H').history.equity).toEqual([100, 102])
+  })
+
+  it('leaves the history alone without a usable live value', () => {
+    const h = { timestamp: [D3], equity: [100] }
+    expect(withLivePoint(h, null, evening, '1D')).toEqual({ history: h, live: false })
+    expect(withLivePoint(h, 0, evening, '1D').live).toBe(false)
   })
 })

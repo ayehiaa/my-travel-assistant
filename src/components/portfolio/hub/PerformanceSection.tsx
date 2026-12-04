@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import LineChart from './LineChart'
-import { fetchPortfolioHistoryWithFlows } from '@/lib/alpacaClient'
+import { fetchAccount, fetchPortfolioHistoryWithFlows } from '@/lib/alpacaClient'
 import { getCredentials, getSettingsRow } from '@/lib/portfolioHubData'
 import {
   CHART_PERIODS,
@@ -11,6 +11,7 @@ import {
   hubHref,
   proratedTargetPct,
   summarisePeriodPerformance,
+  withLivePoint,
   type ChartPeriod,
 } from '@/lib/portfolioHub'
 import { formatUsd } from '@/lib/portfolioCalculator'
@@ -38,17 +39,28 @@ function formatPoint(unixSeconds: number, timeframe: '1H' | '1D'): string {
   return `${day}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })}`
 }
 
+/** Request time for the live point (this server component renders per request). */
+function nowUnixSeconds(): number {
+  return Math.floor(Date.now() / 1000)
+}
+
 /** Account value over time + period return vs the user's prorated target. Async: streams in its own Suspense. */
 export default async function PerformanceSection({ userId, period }: Props) {
   const [creds, settingsRow] = await Promise.all([getCredentials(userId), getSettingsRow(userId)])
   if (!creds) return null
 
-  let history: Awaited<ReturnType<typeof fetchPortfolioHistoryWithFlows>> | null = null
-  try {
-    history = await fetchPortfolioHistoryWithFlows(ALPACA_PERIOD[period], PERIOD_TIMEFRAME[period], creds.keyId, creds.secret, creds.isPaper)
-  } catch {
-    history = null
-  }
+  const timeframe = PERIOD_TIMEFRAME[period]
+  const [historyResult, accountResult] = await Promise.allSettled([
+    fetchPortfolioHistoryWithFlows(ALPACA_PERIOD[period], timeframe, creds.keyId, creds.secret, creds.isPaper),
+    fetchAccount(creds.keyId, creds.secret, creds.isPaper),
+  ])
+  // End the chart at the live account value (the same figure as the Account value card above)
+  const nowSec = nowUnixSeconds()
+  const withLive = historyResult.status === 'fulfilled'
+    ? withLivePoint(historyResult.value, accountResult.status === 'fulfilled' ? accountResult.value.equity : null, nowSec, timeframe)
+    : null
+  const history = withLive?.history ?? null
+  const liveIndex = withLive?.live && history ? history.timestamp.length - 1 : -1
 
   const targetPct = typeof settingsRow?.target_return_pct === 'number' ? settingsRow.target_return_pct : Number(settingsRow?.target_return_pct ?? 10)
   const horizon: TargetHorizon = settingsRow?.target_horizon === 'monthly' ? 'monthly' : 'annual'
@@ -115,7 +127,7 @@ export default async function PerformanceSection({ userId, period }: Props) {
         <LineChart
           values={chartValues}
           unit="usd"
-          pointLabels={history.timestamp.slice(from).map(t => formatPoint(t, PERIOD_TIMEFRAME[period]))}
+          pointLabels={history.timestamp.map((t, i) => (i === liveIndex ? `Now · ${formatPoint(t, '1H')}` : formatPoint(t, timeframe))).slice(from)}
           baseline={firstEquity}
           className={perf !== null && perf.return_pct < 0 ? 'text-red-600' : 'text-emerald-600'}
           title={`Account value, last ${period}`}
@@ -125,7 +137,7 @@ export default async function PerformanceSection({ userId, period }: Props) {
               : 'Not enough data.'
           }
           startLabel={formatDay(history.timestamp[from])}
-          endLabel={formatDay(history.timestamp[history.timestamp.length - 1])}
+          endLabel={liveIndex >= 0 ? 'Now' : formatDay(history.timestamp[history.timestamp.length - 1])}
         />
       )}
     </section>
