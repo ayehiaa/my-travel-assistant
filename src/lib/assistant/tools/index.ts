@@ -6,7 +6,7 @@ import { zonedParts } from '../text'
 import { ToolError, type ToolContext } from './context'
 import { daysOutsideUk, expenseSummary, listTrips, queryExpenses, tripDetails } from './travel'
 import { foodLog, healthToday, programmeOverview, trainingLog, weeklyReview, weightTrendTool } from './lifestyle'
-import { executions, latestRecommendation, performance, portfolioLive, riskSettings, screeningSettings } from './trading'
+import { executions, explainStock, latestRecommendation, performance, portfolioLive, riskSettings, screeningSettings } from './trading'
 
 /**
  * Server only — runs one tool call: validate input (Zod) → re-check access for the tool's area → execute → compact
@@ -44,6 +44,7 @@ const EXECUTORS: Record<ToolName, Executor> = {
   programme_overview: programmeOverview as Executor,
   portfolio_live: portfolioLive as Executor,
   latest_recommendation: latestRecommendation as Executor,
+  explain_stock: explainStock as Executor,
   executions: executions as Executor,
   performance: performance as Executor,
   screening_settings: screeningSettings as Executor,

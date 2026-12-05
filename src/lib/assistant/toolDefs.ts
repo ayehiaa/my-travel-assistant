@@ -75,6 +75,10 @@ export const TOOL_INPUT_SCHEMAS = {
   programme_overview: z.strictObject({}),
   portfolio_live: z.strictObject({}),
   latest_recommendation: z.strictObject({}),
+  explain_stock: z.strictObject({
+    ticker: z.string().trim().regex(/^[A-Za-z][A-Za-z.\-]{0,9}$/, 'Use a stock ticker such as AAPL or BRK.B'),
+    runs: optInt(1, 10),
+  }),
   executions: z.strictObject({ from: optDate, to: optDate, status: z.enum(EXECUTION_STATUSES).nullish(), limit: optInt(1, 20) }),
   performance: z.strictObject({ period: z.enum(['1W', '1M', '3M', '1A']).nullish() }),
   screening_settings: z.strictObject({}),
@@ -203,6 +207,15 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
     name: 'latest_recommendation', area: 'trading', label: 'Reading the latest recommendation…',
     description: "The latest completed portfolio recommendation: run date, target allocation with rationale, cash target, buy/sell/hold actions with notes (e.g. forced Shariah sells), Shariah screening summary, return vs target metrics, summary and conflict notes, approval status.",
     properties: NO_INPUT,
+  },
+  {
+    name: 'explain_stock', area: 'trading', label: 'Tracing that stock through your recent runs…',
+    description: "Explains what recent portfolio analysis runs did with ONE stock, to answer 'why did / didn't the AI pick X?'. For each run (newest first): whether the stock was considered at all, held at the time, in the agents' research list, proposed by the synthesizer, removed as not tradeable, its Shariah screen verdict and reasons, what each analysis agent said about it (quoted sentences with that agent's overall stance), mentions in the summary, and the final decision (target % and rationale, buy/sell/hold action and note). Also returns how the app chooses which stocks to look at. Read-only: it does not run a new analysis.",
+    properties: {
+      ticker: { type: 'string', description: 'The stock ticker, e.g. "NVDA" or "BRK.B". Convert a company name to its ticker first.' },
+      runs: { type: 'integer', description: 'How many recent completed runs to check, 1–10 (default 5).' },
+    },
+    required: ['ticker'],
   },
   {
     name: 'executions', area: 'trading', label: 'Checking executions…',

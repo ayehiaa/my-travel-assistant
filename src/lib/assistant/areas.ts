@@ -53,6 +53,7 @@ export const SUGGESTIONS: Record<AssistantArea, readonly string[]> = {
   trading: [
     'How is my portfolio doing vs my target?',
     'Why did the last recommendation sell anything?',
+    'Which stocks did the last run reject, and why?',
   ],
 }
 
