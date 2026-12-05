@@ -629,7 +629,7 @@ export const portfolioAnalysis = inngest.createFunction(
     // (for a new portfolio that is every ticker, including starter candidates).
     // Polygon confirms the symbol exists; invalid ones are stripped and the remaining STOCKS rescaled to 100 − cash.
     // Reserved cash words (CASH, USD, money-market symbols …) are converted into cash and never validated as tickers.
-    const { allocation: validatedAllocation, cash_target_pct: synthCashPct } = await step.run('validate-tickers', async (): Promise<{ allocation: TargetAllocationItem[]; cash_target_pct: number }> => {
+    const { allocation: validatedAllocation, cash_target_pct: synthCashPct, proposed: proposedTickers = [], stripped: strippedTickers = [] } = await step.run('validate-tickers', async (): Promise<{ allocation: TargetAllocationItem[]; cash_target_pct: number; proposed: string[]; stripped: string[] }> => {
       try {
         // Idempotent re-extraction also covers a synthesizer result memoised before specs/031 (no cash field)
         const { stocks, cash_target_pct } = extractCashEntries(synthResult.target_allocation, synthResult.cash_target_pct ?? 0)
@@ -639,15 +639,17 @@ export const portfolioAnalysis = inngest.createFunction(
           .filter(t => !existingTickerSet.has(t))
 
         let cleaned = stocks
+        let stripped: string[] = []
         if (newTickers.length > 0) {
           // Alpaca (generous rate limits) confirms the symbol is an active, tradeable asset; Polygon only as a fallback.
           const creds = await loadAlpacaCredentials(user_id)
           const confirmedNew = creds ? await confirmTradeable(newTickers, creds) : await checkTickersExist(newTickers)
           const invalid = new Set(newTickers.filter(t => !confirmedNew.has(t)))
           if (invalid.size > 0) cleaned = rescaleStocksToCash(stocks.filter(a => !invalid.has(a.ticker)), cash_target_pct)
+          stripped = [...invalid]
         }
         if (cleaned.length === 0) throw new Error('Recommendation contained no valid tickers')
-        return { allocation: cleaned, cash_target_pct }
+        return { allocation: cleaned, cash_target_pct, proposed: stocks.map(a => a.ticker), stripped }
       } catch (err) {
         await markRunError(err)
         throw err
@@ -761,7 +763,11 @@ export const portfolioAnalysis = inngest.createFunction(
           conflict_notes:    synthResult.conflict_notes,
           // Compact copy that survives even when the shariah_screening migration is not applied;
           // cash target + the real-return metrics the synthesizer saw (specs/031) live here too.
-          agent_outputs:     { ...agentOutputs, shariah_review: screening, usage, cash_allocation: cashAllocation, return_metrics: returnMetrics },
+          agent_outputs:     {
+            ...agentOutputs, shariah_review: screening, usage, cash_allocation: cashAllocation, return_metrics: returnMetrics,
+            // Which stocks this run looked at — lets My Assistant answer "why didn't it pick X?" (no migration)
+            selection: { universe: tickers, is_new_portfolio: isNewPortfolio, proposed: proposedTickers, stripped: strippedTickers },
+          },
           status:            'complete',
           updated_at:        now,
         })
