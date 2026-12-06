@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { CASH_RULES, SynthesisSchema, buildPerformanceSection, finaliseSynthesis, synthesizerWording } from './synthesizer'
+import { CASH_RULES, SynthesisSchema, buildPerformanceSection, finaliseSynthesis, synthesizerWording, watchlistSection } from './synthesizer'
 import type { RealReturnMetrics } from '@/lib/returnMetrics'
 
 describe('synthesizerWording (specs/030)', () => {
@@ -95,5 +95,17 @@ describe('buildPerformanceSection (specs/031)', () => {
   it('cash rules say cash is never a ticker', () => {
     expect(CASH_RULES).toContain('NEVER as a ticker')
     expect(CASH_RULES).toContain('CASH is also a real bank stock')
+  })
+})
+
+describe('watchlistSection', () => {
+  it('is empty without a watchlist', () => {
+    expect(watchlistSection([])).toBe('')
+  })
+  it('lists the watchlist and asks for a verdict on each stock', () => {
+    const s = watchlistSection(['AMD', 'ASML'])
+    expect(s).toContain('AMD, ASML')
+    expect(s).toMatch(/do not count toward the limit/)
+    expect(s).toMatch(/whether it was included and why/)
   })
 })

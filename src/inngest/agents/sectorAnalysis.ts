@@ -5,7 +5,7 @@ import type { PriceHistory } from '@/inngest/dataSources/polygon'
 import type { TickerDetailsMap } from '@/inngest/dataSources/polygon'
 import { withIslamicMandate } from '@/lib/islamicMandate'
 import type { EffectiveScreeningConfig } from '@/lib/screeningConfig'
-import { describeTickers } from '@/inngest/agents/portfolioContext'
+import { describeTickers, researchTickers } from '@/inngest/agents/portfolioContext'
 
 export interface SectorAnalysisAgentInput {
   risk_profile:      string
@@ -13,6 +13,8 @@ export interface SectorAnalysisAgentInput {
   target_horizon:    'monthly' | 'annual'
   holdings_tickers:  string[]
   is_new_portfolio?: boolean
+  /** Stocks the user asked to be assessed every run (not held). */
+  watchlist_tickers?: string[]
   /** Effective screening config (specs/030); missing → full Islamic screening. */
   screening?: EffectiveScreeningConfig
   /** The run owner's Anthropic API key (resolved inside the Inngest step; never stored). */
@@ -39,7 +41,7 @@ export async function runSectorAnalysisAgent(
 ): Promise<AgentRunResult> {
   // Group tickers by sic_description
   const sectorMap: Record<string, string[]> = {}
-  for (const ticker of input.holdings_tickers) {
+  for (const ticker of researchTickers(input)) {
     const detail = input.tickerDetails[ticker]
     const sector = detail?.sic_description ?? 'Unknown'
     if (!sectorMap[sector]) {
@@ -72,7 +74,7 @@ export async function runSectorAnalysisAgent(
     `\nPortfolio context:\n` +
     `Risk profile: ${input.risk_profile}\n` +
     `Target return: ${input.target_return_pct}% ${input.target_horizon === 'annual' ? 'annually' : 'per month'}\n` +
-    describeTickers(input.holdings_tickers, input.is_new_portfolio)
+    describeTickers(input.holdings_tickers, input.is_new_portfolio, input.watchlist_tickers)
 
   const userContent =
     `Sector composition of portfolio holdings:\n\n${sectorContext}${portfolioContext}`

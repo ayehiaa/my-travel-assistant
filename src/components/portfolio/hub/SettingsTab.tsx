@@ -10,6 +10,8 @@ import NotificationsCard from '../NotificationsCard'
 import AiKeyCard from '../AiKeyCard'
 import GettingStartedChecklist from './GettingStartedChecklist'
 import ScreeningSettingsCard from '../ScreeningSettingsCard'
+import WatchlistCard from '../WatchlistCard'
+import { readWatchlist } from '@/lib/watchlist'
 import { readScreeningSettings } from '@/lib/screeningConfig'
 import { readSafetySettings } from '@/lib/riskLimits'
 import { readAutopilotSettings } from '@/lib/schedule'
@@ -106,6 +108,7 @@ function StrategySection({ userId, settingsRow }: { userId: string; settingsRow:
     updated_at: new Date().toISOString(),
   }
   const screening = readScreeningSettings(settingsRow)
+  const watchlist = readWatchlist(settingsRow)
   return (
     <>
       <PortfolioSettingsForm initialSettings={(settingsRow as unknown as PortfolioSettings | null) ?? defaultSettings} />
@@ -118,6 +121,7 @@ function StrategySection({ userId, settingsRow }: { userId: string; settingsRow:
         }}
         migrationApplied={screening.migration_applied}
       />
+      <WatchlistCard initial={watchlist.tickers} migrationApplied={watchlist.migration_applied} />
     </>
   )
 }

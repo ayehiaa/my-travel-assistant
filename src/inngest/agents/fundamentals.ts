@@ -4,7 +4,7 @@ import { parseAgentResponse } from '@/lib/aiResponse'
 import { fetchEdgarFilings } from '@/inngest/dataSources/edgar'
 import { withIslamicMandate } from '@/lib/islamicMandate'
 import type { EffectiveScreeningConfig } from '@/lib/screeningConfig'
-import { describeTickers } from '@/inngest/agents/portfolioContext'
+import { describeTickers, researchTickers } from '@/inngest/agents/portfolioContext'
 
 export interface FundamentalsAgentInput {
   risk_profile:      string
@@ -12,6 +12,8 @@ export interface FundamentalsAgentInput {
   target_horizon:    'monthly' | 'annual'
   holdings_tickers:  string[]
   is_new_portfolio?: boolean
+  /** Stocks the user asked to be assessed every run (not held). */
+  watchlist_tickers?: string[]
   /** Effective screening config (specs/030); missing → full Islamic screening. */
   screening?: EffectiveScreeningConfig
   /** The run owner's Anthropic API key (resolved inside the Inngest step; never stored). */
@@ -34,7 +36,7 @@ const SYSTEM_PROMPT =
   '"confidence" ("low" | "medium" | "high"), and "stance" ("bullish" | "bearish" | "neutral").'
 
 export async function runFundamentalsAgent(input: FundamentalsAgentInput): Promise<AgentRunResult> {
-  const filings = await fetchEdgarFilings(input.holdings_tickers)
+  const filings = await fetchEdgarFilings(researchTickers(input))
 
   const articleContent = filings.length === 0
     ? 'No recent SEC filings found for portfolio holdings.'
@@ -46,7 +48,7 @@ export async function runFundamentalsAgent(input: FundamentalsAgentInput): Promi
     `\nPortfolio context:\n` +
     `Risk profile: ${input.risk_profile}\n` +
     `Target return: ${input.target_return_pct}% ${input.target_horizon === 'annual' ? 'annually' : 'per month'}\n` +
-    describeTickers(input.holdings_tickers, input.is_new_portfolio)
+    describeTickers(input.holdings_tickers, input.is_new_portfolio, input.watchlist_tickers)
 
   const userContent = `Recent SEC filings:\n${articleContent}${portfolioContext}`
 
