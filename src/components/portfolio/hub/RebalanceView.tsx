@@ -10,6 +10,9 @@ import ReturnVsTarget from './ReturnVsTarget'
 import { readReturnMetrics } from '@/lib/returnMetrics'
 import { CASH_ROW_KEY, readCashTargetPct } from '@/lib/cashAllocation'
 import ProposedTrades from './ProposedTrades'
+import StocksChecked from './StocksChecked'
+import { buildStocksChecked } from '@/lib/stocksChecked'
+import { readSelection } from '@/lib/assistant/stockTrace'
 import { readShariahScreening } from '@/lib/shariahRules'
 import { readRunUsage } from '@/lib/aiCost'
 import { effectiveApprovalStatus, msUntilExpiry, readAutopilotInfo } from '@/lib/autopilot'
@@ -142,6 +145,13 @@ export default function RebalanceView({
 
       <Card title="Proposed trades" id="trades-heading">
         <ProposedTrades actions={actions} screening={screening} />
+      </Card>
+
+      <Card title="Stocks checked" id="stocks-checked-heading">
+        <StocksChecked
+          rows={buildStocksChecked(rec as unknown as Record<string, unknown>)}
+          traced={readSelection(rec as unknown as Record<string, unknown>) !== null}
+        />
       </Card>
 
       <Card title="Shariah screening" id="shariah-heading">

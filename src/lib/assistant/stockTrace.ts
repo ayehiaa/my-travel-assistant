@@ -22,6 +22,8 @@ export interface StockSelection {
   /** Tickers the per-stock agents researched: current holdings, or the starter list for a new portfolio. */
   universe: string[]
   is_new_portfolio: boolean
+  /** Watchlist stocks the run added to the research list (not held). */
+  watchlist: string[]
   /** Stocks the synthesizer proposed before validation and screening. */
   proposed: string[]
   /** Proposed tickers removed because Alpaca / Polygon could not confirm a tradeable asset. */
@@ -35,6 +37,7 @@ export interface StockTrace {
   held_at_run: boolean
   /** Only for runs saved after this feature (older runs do not record it). */
   in_research_list: boolean | null
+  on_watchlist: boolean | null
   proposed_by_synthesizer: boolean | null
   removed_as_not_tradeable: boolean | null
   shariah: { verdict: string; reasons: string[]; reviewer_reason: string | null } | null
@@ -79,6 +82,7 @@ export function readSelection(rec: Row): StockSelection | null {
   return {
     universe: strList(sel.universe),
     is_new_portfolio: sel.is_new_portfolio === true,
+    watchlist: strList(sel.watchlist),
     proposed: strList(sel.proposed),
     stripped: strList(sel.stripped),
   }
@@ -120,7 +124,8 @@ export function traceStock(rec: Row, tickerIn: string): StockTrace {
       }
     : null
 
-  const in_research_list = selection ? selection.universe.includes(ticker) : null
+  const in_research_list = selection ? selection.universe.includes(ticker) || selection.watchlist.includes(ticker) : null
+  const on_watchlist = selection ? selection.watchlist.includes(ticker) : null
   const proposed_by_synthesizer = selection ? selection.proposed.includes(ticker) : null
   const removed_as_not_tradeable = selection ? selection.stripped.includes(ticker) : null
   const targetPct = typeof allocation?.target_pct === 'number' ? allocation.target_pct : null
@@ -129,10 +134,11 @@ export function traceStock(rec: Row, tickerIn: string): StockTrace {
     run_at: str(rec.run_at),
     considered: Boolean(
       heldRow || screened || excluded || allocation || action || agent_mentions.length || summary_mentions.length
-      || in_research_list || proposed_by_synthesizer || removed_as_not_tradeable,
+      || in_research_list || on_watchlist || proposed_by_synthesizer || removed_as_not_tradeable,
     ),
     held_at_run: Boolean(heldRow),
     in_research_list,
+    on_watchlist,
     proposed_by_synthesizer,
     removed_as_not_tradeable,
     shariah,

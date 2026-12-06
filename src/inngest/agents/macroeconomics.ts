@@ -12,6 +12,8 @@ export interface MacroAgentInput {
   target_horizon: 'monthly' | 'annual'
   holdings_tickers: string[]
   is_new_portfolio?: boolean
+  /** Stocks the user asked to be assessed every run (not held). */
+  watchlist_tickers?: string[]
   /** Effective screening config (specs/030); missing → full Islamic screening. */
   screening?: EffectiveScreeningConfig
   /** The run owner's Anthropic API key (resolved inside the Inngest step; never stored). */
@@ -40,7 +42,7 @@ export async function runMacroeconomicsAgent(input: MacroAgentInput): Promise<Ag
     `\nPortfolio context:\n` +
     `Risk profile: ${input.risk_profile}\n` +
     `Target return: ${input.target_return_pct}% ${input.target_horizon === 'annual' ? 'annually' : 'per month'}\n` +
-    describeTickers(input.holdings_tickers, input.is_new_portfolio)
+    describeTickers(input.holdings_tickers, input.is_new_portfolio, input.watchlist_tickers)
 
   const userContent = `Economic indicators:\n${indicatorLines}${portfolioContext}`
 

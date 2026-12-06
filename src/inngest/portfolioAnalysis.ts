@@ -29,6 +29,7 @@ import { FULL_SCREENING_CONFIG, effectiveScreeningConfig, readScreeningSettings,
 import { loadAlpacaCredentials, fetchLivePortfolio } from '@/lib/alpacaLivePortfolio'
 import { fetchPortfolioHistoryWithFlows, isTradeableAsset } from '@/lib/alpacaClient'
 import { getStarterUniverse } from '@/lib/starterUniverse'
+import { extraWatchlistTickers, readWatchlist } from '@/lib/watchlist'
 import { readAutopilotSettings } from '@/lib/schedule'
 import { buildScheduledRunInfo } from '@/lib/autopilot'
 import { saveAutopilotInfo } from '@/lib/autopilotStore'
@@ -105,6 +106,8 @@ interface FetchPortfolioResult {
   snapshot: PortfolioSnapshot
   /** Effective screening config read from the settings row at the start of the run (specs/030). */
   screening: EffectiveScreeningConfig
+  /** Watchlist stocks not already in `tickers` (assessed as possible buys). Absent on runs memoised before it. */
+  watchlist?: string[]
 }
 
 export const portfolioAnalysis = inngest.createFunction(
@@ -146,7 +149,7 @@ export const portfolioAnalysis = inngest.createFunction(
     const { run_id, user_id, trigger } = parseResult.data
 
     // Step 1: Fetch portfolio data
-    const { settings, tickers, isNewPortfolio, snapshot, screening: storedScreeningConfig } = await step.run(
+    const { settings, tickers, isNewPortfolio, snapshot, screening: storedScreeningConfig, watchlist: storedWatchlist } = await step.run(
       'fetch-portfolio',
       async (): Promise<FetchPortfolioResult> => {
         // No cookie session in Inngest — admin client used intentionally.
@@ -214,22 +217,27 @@ export const portfolioAnalysis = inngest.createFunction(
           snapshot:       portfolioSnapshot,
           // Missing column / null → everything on (spec-019 behaviour)
           screening:      effectiveScreeningConfig(readScreeningSettings(settingsRow as Record<string, unknown> | null)),
+          // Watchlist stocks the agents should also assess (missing column → none)
+          watchlist:      extraWatchlistTickers(readWatchlist(settingsRow as Record<string, unknown> | null).tickers, analysisTickers),
         }
       },
     )
     // A run memoised before specs/030 has no config → full screening.
     const screeningConfig: EffectiveScreeningConfig = storedScreeningConfig ?? FULL_SCREENING_CONFIG
+    const watchlistTickers: string[] = storedWatchlist ?? []
+    // Price / reference data for holdings (or starter candidates) AND watchlist stocks
+    const dataTickers = Array.from(new Set([...tickers, ...watchlistTickers]))
 
     // Step 2: Pre-fetch Polygon.io OHLCV data (once per run — rate-limit safe)
     const priceData = await step.run(
       'fetch-price-data',
-      async (): Promise<PriceHistory> => fetchPriceHistory(tickers),
+      async (): Promise<PriceHistory> => fetchPriceHistory(dataTickers),
     )
 
     // Step 3a: Pre-fetch Polygon.io ticker reference data (for sector groupings)
     const tickerDetails = await step.run(
       'fetch-ticker-details',
-      async (): Promise<TickerDetailsMap> => fetchTickerDetails(tickers),
+      async (): Promise<TickerDetailsMap> => fetchTickerDetails(dataTickers),
     )
 
     // Step 3: Mark all agents as running
@@ -256,6 +264,7 @@ export const portfolioAnalysis = inngest.createFunction(
             target_horizon:    settings.target_horizon,
             holdings_tickers:  tickers,
             is_new_portfolio:  isNewPortfolio,
+            watchlist_tickers: watchlistTickers,
             screening:         screeningConfig,
           })
         } catch (err) {
@@ -290,6 +299,7 @@ export const portfolioAnalysis = inngest.createFunction(
             target_horizon:    settings.target_horizon,
             holdings_tickers:  tickers,
             is_new_portfolio:  isNewPortfolio,
+            watchlist_tickers: watchlistTickers,
             screening:         screeningConfig,
           })
         } catch (err) {
@@ -324,6 +334,7 @@ export const portfolioAnalysis = inngest.createFunction(
             target_horizon:    settings.target_horizon,
             holdings_tickers:  tickers,
             is_new_portfolio:  isNewPortfolio,
+            watchlist_tickers: watchlistTickers,
             screening:         screeningConfig,
           })
         } catch (err) {
@@ -358,6 +369,7 @@ export const portfolioAnalysis = inngest.createFunction(
             target_horizon:    settings.target_horizon,
             holdings_tickers:  tickers,
             is_new_portfolio:  isNewPortfolio,
+            watchlist_tickers: watchlistTickers,
             screening:         screeningConfig,
           })
         } catch (err) {
@@ -392,6 +404,7 @@ export const portfolioAnalysis = inngest.createFunction(
             target_horizon:    settings.target_horizon,
             holdings_tickers:  tickers,
             is_new_portfolio:  isNewPortfolio,
+            watchlist_tickers: watchlistTickers,
             screening:         screeningConfig,
           })
         } catch (err) {
@@ -426,6 +439,7 @@ export const portfolioAnalysis = inngest.createFunction(
             target_horizon:    settings.target_horizon,
             holdings_tickers:  tickers,
             is_new_portfolio:  isNewPortfolio,
+            watchlist_tickers: watchlistTickers,
             screening:         screeningConfig,
             priceData,
           })
@@ -461,6 +475,7 @@ export const portfolioAnalysis = inngest.createFunction(
             target_horizon:    settings.target_horizon,
             holdings_tickers:  tickers,
             is_new_portfolio:  isNewPortfolio,
+            watchlist_tickers: watchlistTickers,
             screening:         screeningConfig,
             priceData,
             tickerDetails,
@@ -616,7 +631,7 @@ export const portfolioAnalysis = inngest.createFunction(
         // Per-holding price change: an input for which positions are weak / strong — NOT the target verdict
         const holdingMomentum = computeHoldingMomentum(snapshot.holdings, priceData)
         await setStage('synthesizer', 'running')
-        const result = await runSynthesizer({ agentOutputs, snapshot, settings, recentSummaries, returnMetrics, holdingMomentum, isNewPortfolio, candidateTickers: isNewPortfolio ? tickers : [], apiKey, screening: screeningConfig })
+        const result = await runSynthesizer({ agentOutputs, snapshot, settings, recentSummaries, returnMetrics, holdingMomentum, isNewPortfolio, candidateTickers: isNewPortfolio ? tickers : [], watchlistTickers, apiKey, screening: screeningConfig })
         await setStage('synthesizer', 'complete')
         return result
       } catch (err) {
@@ -658,7 +673,8 @@ export const portfolioAnalysis = inngest.createFunction(
 
     // Every proposed ticker AND every current holding is screened.
     const holdingTickers = snapshot.holdings.map(h => h.ticker)
-    const screeningTickers = Array.from(new Set([...validatedAllocation.map(a => a.ticker), ...holdingTickers]))
+    // Watchlist stocks are screened too, so each gets a verdict even when the synthesizer left it out.
+    const screeningTickers = Array.from(new Set([...validatedAllocation.map(a => a.ticker), ...holdingTickers, ...watchlistTickers]))
 
     // Step 9: Real market data for the Shariah screen (security type, SIC, market cap, financials)
     const screeningData = await step.run('fetch-shariah-data', async (): Promise<{ details: TickerDetailsMap; financials: FinancialsMap }> => {
@@ -766,7 +782,7 @@ export const portfolioAnalysis = inngest.createFunction(
           agent_outputs:     {
             ...agentOutputs, shariah_review: screening, usage, cash_allocation: cashAllocation, return_metrics: returnMetrics,
             // Which stocks this run looked at — lets My Assistant answer "why didn't it pick X?" (no migration)
-            selection: { universe: tickers, is_new_portfolio: isNewPortfolio, proposed: proposedTickers, stripped: strippedTickers },
+            selection: { universe: tickers, is_new_portfolio: isNewPortfolio, watchlist: watchlistTickers, proposed: proposedTickers, stripped: strippedTickers },
           },
           status:            'complete',
           updated_at:        now,

@@ -4,7 +4,7 @@ import { parseAgentResponse } from '@/lib/aiResponse'
 import type { PriceHistory } from '@/inngest/dataSources/polygon'
 import { withIslamicMandate } from '@/lib/islamicMandate'
 import type { EffectiveScreeningConfig } from '@/lib/screeningConfig'
-import { describeTickers } from '@/inngest/agents/portfolioContext'
+import { describeTickers, researchTickers } from '@/inngest/agents/portfolioContext'
 
 export interface TechnicalAnalysisAgentInput {
   risk_profile:      string
@@ -12,6 +12,8 @@ export interface TechnicalAnalysisAgentInput {
   target_horizon:    'monthly' | 'annual'
   holdings_tickers:  string[]
   is_new_portfolio?: boolean
+  /** Stocks the user asked to be assessed every run (not held). */
+  watchlist_tickers?: string[]
   /** Effective screening config (specs/030); missing → full Islamic screening. */
   screening?: EffectiveScreeningConfig
   /** The run owner's Anthropic API key (resolved inside the Inngest step; never stored). */
@@ -36,7 +38,7 @@ const SYSTEM_PROMPT =
 export async function runTechnicalAnalysisAgent(
   input: TechnicalAnalysisAgentInput,
 ): Promise<AgentRunResult> {
-  const tickersWithData = input.holdings_tickers.filter(
+  const tickersWithData = researchTickers(input).filter(
     ticker => (input.priceData[ticker]?.length ?? 0) > 0,
   )
 
@@ -56,7 +58,7 @@ export async function runTechnicalAnalysisAgent(
     `\nPortfolio context:\n` +
     `Risk profile: ${input.risk_profile}\n` +
     `Target return: ${input.target_return_pct}% ${input.target_horizon === 'annual' ? 'annually' : 'per month'}\n` +
-    describeTickers(input.holdings_tickers, input.is_new_portfolio)
+    describeTickers(input.holdings_tickers, input.is_new_portfolio, input.watchlist_tickers)
 
   const userContent =
     `30-day OHLCV price data for portfolio holdings:\n${priceContext}${portfolioContext}`

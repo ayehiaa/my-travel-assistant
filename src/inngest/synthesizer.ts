@@ -22,6 +22,8 @@ export interface SynthesizerParams {
   isNewPortfolio?:   boolean
   /** Starter candidates the agents researched (new portfolio only). */
   candidateTickers?: string[]
+  /** Watchlist stocks (not held) the user asked to be assessed every run. */
+  watchlistTickers?: string[]
   /** The run owner's Anthropic API key (resolved inside the Inngest step; never stored). */
   apiKey: string
   /** Effective screening config (specs/030); missing → full Islamic screening + stocks only. */
@@ -145,11 +147,23 @@ export function synthesizerWording(cfg: EffectiveScreeningConfig): {
   }
 }
 
+/** Prompt lines for the user's watchlist (empty when there is none). Pure; exported for tests. */
+export function watchlistSection(watchlist: readonly string[]): string {
+  if (watchlist.length === 0) return ''
+  return (
+    `--- WATCHLIST ---\nThe investor asked for these stocks to be considered on every run: ${watchlist.join(', ')}.\n` +
+    'Weigh each one on the agent analysis like any candidate. Include one only if it genuinely fits the risk profile and target; ' +
+    'otherwise leave it out. Watchlist stocks do not count toward the limit on new instruments. ' +
+    'In summary_text, say briefly for each watchlist stock whether it was included and why.\n\n'
+  )
+}
+
 function buildNewPortfolioPrompt(
   settings:         PortfolioSettings,
   snapshot:         PortfolioSnapshot,
   candidateTickers: string[],
   cfg:              EffectiveScreeningConfig,
+  watchlist:        readonly string[] = [],
 ): string {
   const wording = synthesizerWording(cfg)
   const horizonLabel = settings.target_horizon === 'annual' ? 'annually' : 'per month'
@@ -161,6 +175,7 @@ function buildNewPortfolioPrompt(
     'The account holds no positions yet. You are BUILDING a first portfolio from cash, not rebalancing one.\n' +
     `Cash available to invest: $${snapshot.cash_usd.toFixed(2)}\n` +
     `Candidate stocks the agents researched: ${candidateTickers.join(', ')}\n\n` +
+    watchlistSection(watchlist) +
     'Construction rules:\n' +
     wording.newPortfolioRules +
     `  - Prefer the researched candidates, but you may use other valid US-listed ${cfg.stocks_only ? 'common stocks' : 'securities'} if the agent analysis supports it.\n` +
@@ -245,6 +260,7 @@ function buildSystemPrompt(
   returnMetrics: RealReturnMetrics,
   momentum:      { rows: HoldingMomentum[]; coverage_pct: number } | undefined,
   cfg:           EffectiveScreeningConfig,
+  watchlist:     readonly string[] = [],
 ): string {
   const wording = synthesizerWording(cfg)
   const holdingsText   = snapshot.holdings
@@ -263,10 +279,11 @@ function buildSystemPrompt(
     `Cash: $${snapshot.cash_usd.toFixed(2)}\n` +
     `Total portfolio value: $${snapshot.total_value_usd.toFixed(2)}\n\n` +
     buildPerformanceSection(returnMetrics, momentum) +
+    watchlistSection(watchlist) +
     wording.newHoldingsLine +
     'IMPORTANT ticker rules — all tickers in target_allocation must follow these rules:\n' +
     wording.tickerRules +
-    '  3. Limit new additions to a maximum of 3 new instruments per recommendation.\n' +
+    '  3. Limit new additions to a maximum of 3 new instruments per recommendation (watchlist stocks excluded).\n' +
     '  4. All recommended tickers will be validated against market data — invalid tickers will be stripped.\n\n' +
     CASH_RULES +
     'Output format — return a JSON object with exactly these four keys:\n' +
@@ -303,11 +320,12 @@ function buildUserPrompt(
 
 export async function runSynthesizer(params: SynthesizerParams): Promise<SynthesizerRunResult> {
   const { agentOutputs, snapshot, settings, recentSummaries, returnMetrics, holdingMomentum, isNewPortfolio, candidateTickers } = params
+  const watchlist = params.watchlistTickers ?? []
 
   const cfg = params.screening ?? FULL_SCREENING_CONFIG
   const systemPrompt = withIslamicMandate(isNewPortfolio
-    ? buildNewPortfolioPrompt(settings, snapshot, candidateTickers ?? [], cfg)
-    : buildSystemPrompt(settings, snapshot, returnMetrics, holdingMomentum, cfg), cfg)
+    ? buildNewPortfolioPrompt(settings, snapshot, candidateTickers ?? [], cfg, watchlist)
+    : buildSystemPrompt(settings, snapshot, returnMetrics, holdingMomentum, cfg, watchlist), cfg)
 
   const { text: raw, stopReason, usage } = await callClaude({
     role:   'synthesizer',
