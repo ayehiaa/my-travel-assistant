@@ -125,6 +125,7 @@ export async function PUT(request: NextRequest) {
 
   // Screening: read the current values first so a weakening is confirmed before anything is written.
   let screeningBefore: ScreeningSettings | null = null
+  let allowlistBefore: string[] = []
   if (screening_settings !== undefined) {
     const { data: row } = await supabase
       .from('portfolio_settings')
@@ -132,6 +133,7 @@ export async function PUT(request: NextRequest) {
       .eq('user_id', user.id)
       .maybeSingle()
     const state = readScreeningSettings(row as Record<string, unknown> | null)
+    allowlistBefore = state.allowlist
     screeningBefore = {
       islamic_enabled:  state.islamic_enabled,
       business_screen:  state.business_screen,
@@ -255,7 +257,11 @@ export async function PUT(request: NextRequest) {
   if (screening_settings !== undefined && screeningBefore) {
     const { data: written, error: screeningError } = await supabase
       .from('portfolio_settings')
-      .update({ screening_settings, updated_at: new Date().toISOString() })
+      // Keep the always-allow list (managed by /api/portfolio/screening-allowlist) stored in the same jsonb
+      .update({
+        screening_settings: allowlistBefore.length > 0 ? { ...screening_settings, allowlist: allowlistBefore } : screening_settings,
+        updated_at: new Date().toISOString(),
+      })
       .eq('user_id', user.id)
       .select('user_id')
 

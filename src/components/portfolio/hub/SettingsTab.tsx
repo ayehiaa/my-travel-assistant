@@ -10,7 +10,7 @@ import NotificationsCard from '../NotificationsCard'
 import AiKeyCard from '../AiKeyCard'
 import GettingStartedChecklist from './GettingStartedChecklist'
 import ScreeningSettingsCard from '../ScreeningSettingsCard'
-import WatchlistCard from '../WatchlistCard'
+import TickerListCard from '../TickerListCard'
 import { readWatchlist } from '@/lib/watchlist'
 import { readScreeningSettings } from '@/lib/screeningConfig'
 import { readSafetySettings } from '@/lib/riskLimits'
@@ -121,7 +121,8 @@ function StrategySection({ userId, settingsRow }: { userId: string; settingsRow:
         }}
         migrationApplied={screening.migration_applied}
       />
-      <WatchlistCard initial={watchlist.tickers} migrationApplied={watchlist.migration_applied} />
+      <TickerListCard kind="allowlist" initial={screening.allowlist} migrationApplied={screening.migration_applied} />
+      <TickerListCard kind="watchlist" initial={watchlist.tickers} migrationApplied={watchlist.migration_applied} />
     </>
   )
 }

@@ -332,6 +332,7 @@ export type ShariahBadge =
   | { kind: 'flagged'; reason: string; screening: TickerScreening }
   | { kind: 'unscreened' }
   | { kind: 'off' }
+  | { kind: 'allowed' }
 
 /**
  * Badge for a holding from the latest screening. `current` = the user's CURRENT screening config (specs/030):
@@ -344,8 +345,11 @@ export function shariahBadgeFor(
 ): ShariahBadge {
   if (current && !current.islamic) return { kind: 'off' }
   if (screening?.config && !screening.config.islamic) return { kind: 'off' }
+  // On the current always-allow list → accepted in every case, whatever the stored screening said
+  if (current?.allowlist?.includes(ticker)) return { kind: 'allowed' }
   const t = screening?.tickers.find(s => s.ticker === ticker)
   if (!t) return { kind: 'unscreened' }
+  if (t.allowlisted) return current ? { kind: 'unscreened' } : { kind: 'allowed' }
   if (t.verdict === 'compliant') return { kind: 'compliant', reason: t.reasons[0] ?? null, screening: t }
   return { kind: 'flagged', reason: t.reasons[0] ?? 'Not Shariah-compliant', screening: t }
 }

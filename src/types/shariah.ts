@@ -51,6 +51,8 @@ export interface TickerScreening {
   screened_at:                string
   /** Per-part results (specs/030). Absent on screenings created before configurable screening. */
   checks?:                    Record<ScreeningCheckKey, ScreeningCheck>
+  /** True when the ticker skipped screening because it is on the user's always-allow list. */
+  allowlisted?:               boolean
 }
 
 export interface ShariahScreeningResult {

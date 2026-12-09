@@ -4,6 +4,7 @@ import {
   ScreeningSettingsSchema,
   describeScreeningConfig,
   effectiveScreeningConfig,
+  isAllowlisted,
   isFullScreening,
   readScreeningSettings,
   reviewerModeFor,
@@ -17,9 +18,9 @@ const s = (o: Partial<ScreeningSettings>): ScreeningSettings => ({ ...DEFAULT_SC
 
 describe('readScreeningSettings', () => {
   it('defaults everything ON when the row, column or value is missing / invalid', () => {
-    expect(readScreeningSettings(null)).toEqual({ ...DEFAULT_SCREENING_SETTINGS, migration_applied: false })
-    expect(readScreeningSettings({ user_id: 'u' })).toEqual({ ...DEFAULT_SCREENING_SETTINGS, migration_applied: false })
-    expect(readScreeningSettings({ screening_settings: null })).toEqual({ ...DEFAULT_SCREENING_SETTINGS, migration_applied: true })
+    expect(readScreeningSettings(null)).toEqual({ ...DEFAULT_SCREENING_SETTINGS, allowlist: [], migration_applied: false })
+    expect(readScreeningSettings({ user_id: 'u' })).toEqual({ ...DEFAULT_SCREENING_SETTINGS, allowlist: [], migration_applied: false })
+    expect(readScreeningSettings({ screening_settings: null })).toEqual({ ...DEFAULT_SCREENING_SETTINGS, allowlist: [], migration_applied: true })
     expect(readScreeningSettings({ screening_settings: 'off' }).islamic_enabled).toBe(true)
     expect(readScreeningSettings({ screening_settings: [false] }).islamic_enabled).toBe(true)
   })
@@ -96,5 +97,22 @@ describe('screeningWeakenings', () => {
 
   it('a change of sub-toggles while the master is off does not weaken anything', () => {
     expect(screeningChangeNeedsConfirm(s({ islamic_enabled: false }), s({ islamic_enabled: false, business_screen: false }))).toBe(false)
+  })
+})
+
+describe('always-allow list', () => {
+  it('reads valid, de-duplicated, upper-case tickers from screening_settings.allowlist', () => {
+    const s = readScreeningSettings({ screening_settings: { allowlist: ['aapl', 'AAPL', '$msft', 'not a ticker', 7] } })
+    expect(s.allowlist).toEqual(['AAPL', 'MSFT'])
+    expect(readScreeningSettings({ screening_settings: null }).allowlist).toEqual([])
+  })
+
+  it('passes the list into the effective config only when non-empty', () => {
+    expect(effectiveScreeningConfig({ ...DEFAULT_SCREENING_SETTINGS, allowlist: [] })).not.toHaveProperty('allowlist')
+    const cfg = effectiveScreeningConfig({ ...DEFAULT_SCREENING_SETTINGS, allowlist: ['AAPL'] })
+    expect(isAllowlisted(cfg, 'aapl')).toBe(true)
+    expect(isAllowlisted(cfg, 'MSFT')).toBe(false)
+    expect(isFullScreening(cfg)).toBe(true)
+    expect(describeScreeningConfig(cfg)).toContain('always allowed: AAPL')
   })
 })

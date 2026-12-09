@@ -225,6 +225,8 @@ export async function screeningSettings(ctx: ToolContext) {
     business_activity_screen: s.business_screen,
     financial_ratio_screen: s.financial_screen,
     individual_stocks_only: s.stocks_only,
+    always_allowed: s.allowlist,
+    always_allowed_note: 'Always-allowed tickers skip every screening check (Islamic and stocks-only) at analysis and when trading.',
     summary: describeScreeningConfig(cfg),
     ...(s.migration_applied ? {} : { note: 'Defaults shown: the screening settings database update is not applied yet.' }),
   }

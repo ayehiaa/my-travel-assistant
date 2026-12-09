@@ -6,7 +6,7 @@ import { formatSignedPct, formatSignedUsd, type TickerTrade } from '@/lib/portfo
 import { formatUsd } from '@/lib/portfolioCalculator'
 
 export interface HoldingShariahView {
-  kind: 'compliant' | 'flagged' | 'unscreened' | 'off'
+  kind: 'compliant' | 'flagged' | 'unscreened' | 'off' | 'allowed'
   reason: string | null
   /** Pre-formatted ratio rows (label, value text, pass/fail/unknown, source). */
   ratios: Array<{ label: string; value: string; status: 'pass' | 'fail' | 'unknown'; source: string }>
@@ -34,6 +34,13 @@ export interface HoldingView {
 function ShariahChip({ shariah }: { shariah: HoldingShariahView }) {
   if (shariah.kind === 'compliant') {
     return <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">✓ Shariah</span>
+  }
+  if (shariah.kind === 'allowed') {
+    return (
+      <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800" title="On your always-allow list — not screened">
+        Always allowed
+      </span>
+    )
   }
   if (shariah.kind === 'flagged') {
     return (
