@@ -25,7 +25,7 @@ import {
   SCREENING_EXCLUDED_NOTE_PREFIX,
 } from '@/lib/shariahRules'
 import { computeActionList } from '@/lib/portfolioCalculator'
-import { FULL_SCREENING_CONFIG, effectiveScreeningConfig, readScreeningSettings, type EffectiveScreeningConfig } from '@/lib/screeningConfig'
+import { FULL_SCREENING_CONFIG, effectiveScreeningConfig, isAllowlisted, readScreeningSettings, type EffectiveScreeningConfig } from '@/lib/screeningConfig'
 import { loadAlpacaCredentials, fetchLivePortfolio } from '@/lib/alpacaLivePortfolio'
 import { fetchPortfolioHistoryWithFlows, isTradeableAsset } from '@/lib/alpacaClient'
 import { getStarterUniverse } from '@/lib/starterUniverse'
@@ -711,7 +711,9 @@ export const portfolioAnalysis = inngest.createFunction(
     const { verdicts: reviewerVerdicts, usage: reviewerUsage } = await step.run('shariah-review', async (): Promise<ReviewerRunResult> => {
       if (!screeningConfig.islamic) return { verdicts: {}, usage: null }
       try {
-        return await runShariahReviewer(reviewerInputs, await requireRunApiKey(user_id), screeningConfig)
+        // Always-allowed tickers skip screening, so they are not sent to the (paid) AI reviewer
+        const toReview = reviewerInputs.filter(i => !isAllowlisted(screeningConfig, i.ticker))
+        return await runShariahReviewer(toReview, await requireRunApiKey(user_id), screeningConfig)
       } catch (err) {
         await markRunError(err)
         throw err

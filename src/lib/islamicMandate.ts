@@ -28,6 +28,14 @@ export const ISLAMIC_MANDATE =
  * - everything off → '' (no mandate).
  */
 export function buildScreeningMandate(cfg: EffectiveScreeningConfig): string {
+  const base = baseMandate(cfg)
+  if (!base || !cfg.allowlist || cfg.allowlist.length === 0) return base
+  return base +
+    `  - Investor-approved exceptions: ${cfg.allowlist.join(', ')}. The investor accepts these in every case — they are exempt ` +
+    'from the screens above, will not be removed or sold for screening reasons, and may be recommended on their merits.\n'
+}
+
+function baseMandate(cfg: EffectiveScreeningConfig): string {
   if (isFullScreening(cfg)) return ISLAMIC_MANDATE
   if (!cfg.islamic && !cfg.stocks_only) return ''
 

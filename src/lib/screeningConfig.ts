@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { normaliseWatchlist } from '@/lib/watchlist'
 
 /**
  * Per-user screening settings (specs/030-configurable-islamic-screening). Pure — no I/O.
@@ -33,9 +34,29 @@ export const ScreeningSettingsSchema = z.object({
   stocks_only:      z.boolean(),
 }).strict()
 
+/** Most tickers the always-allow list can hold. */
+export const SCREENING_ALLOWLIST_MAX = 25
+
+export const ALLOWLIST_MIGRATION_WARNING =
+  'The always-allow list needs the screening settings database update — run supabase/apply_screening_assistant_watchlist.sql first.'
+
+/** Shown on a ticker that skipped screening because the user always allows it. */
+export const ALLOWLIST_PASS_REASON = 'On your always-allow list — screening skipped'
+
 export interface ScreeningSettingsState extends ScreeningSettings {
+  /**
+   * Always-allow list (stored as screening_settings.allowlist): tickers the user accepts in every case. They skip every
+   * screening check (Islamic and stocks-only) at analysis and at execution; risk limits and the position cap still apply.
+   */
+  allowlist: string[]
   /** False when the `screening_settings` column does not exist yet (migration not applied). */
   migration_applied: boolean
+}
+
+/** Valid, de-duplicated, upper-case allow-list tickers from a stored value (junk dropped, capped). Pure. */
+export function readAllowlist(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  return normaliseWatchlist(raw.filter((x): x is string => typeof x === 'string')).tickers.slice(0, SCREENING_ALLOWLIST_MAX)
 }
 
 /** Read screening settings from a portfolio_settings row (select('*')) defensively; each missing key → default. */
@@ -50,6 +71,7 @@ export function readScreeningSettings(row: Record<string, unknown> | null | unde
     business_screen:   pick('business_screen'),
     financial_screen:  pick('financial_screen'),
     stocks_only:       pick('stocks_only'),
+    allowlist:         readAllowlist(obj.allowlist),
     migration_applied: 'screening_settings' in r,
   }
 }
@@ -61,6 +83,8 @@ export interface EffectiveScreeningConfig {
   business:    boolean
   financial:   boolean
   stocks_only: boolean
+  /** Tickers that skip every screening check (absent / empty → none). */
+  allowlist?:  string[]
 }
 
 export const FULL_SCREENING_CONFIG: EffectiveScreeningConfig = {
@@ -72,16 +96,23 @@ export const EffectiveScreeningConfigSchema = z.object({
   business:    z.boolean(),
   financial:   z.boolean(),
   stocks_only: z.boolean(),
+  allowlist:   z.array(z.string()).optional(),
 })
 
+/** True when `ticker` is on the config's always-allow list. Pure. */
+export function isAllowlisted(cfg: Pick<EffectiveScreeningConfig, 'allowlist'> | null | undefined, ticker: string): boolean {
+  return !!cfg?.allowlist && cfg.allowlist.includes(ticker.trim().toUpperCase())
+}
+
 /** islamic_enabled && (business || financial) → on with the selected parts; otherwise Islamic screening is off. */
-export function effectiveScreeningConfig(s: ScreeningSettings): EffectiveScreeningConfig {
+export function effectiveScreeningConfig(s: ScreeningSettings & { allowlist?: string[] }): EffectiveScreeningConfig {
   const islamic = s.islamic_enabled && (s.business_screen || s.financial_screen)
   return {
     islamic,
     business:    islamic && s.business_screen,
     financial:   islamic && s.financial_screen,
     stocks_only: s.stocks_only,
+    ...(s.allowlist && s.allowlist.length > 0 ? { allowlist: [...s.allowlist] } : {}),
   }
 }
 
@@ -114,7 +145,8 @@ export function describeScreeningConfig(cfg: EffectiveScreeningConfig): string {
     : cfg.business && cfg.financial
       ? 'business activity + financial ratios'
       : cfg.business ? 'business activity only' : 'financial ratios only'
-  return `Screening: ${islamic} · ${cfg.stocks_only ? 'individual stocks only' : 'ETFs / funds allowed'}`
+  const allow = cfg.allowlist && cfg.allowlist.length > 0 ? ` · always allowed: ${cfg.allowlist.join(', ')}` : ''
+  return `Screening: ${islamic} · ${cfg.stocks_only ? 'individual stocks only' : 'ETFs / funds allowed'}${allow}`
 }
 
 /**

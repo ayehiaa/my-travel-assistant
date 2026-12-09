@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { renormaliseAllocation, capAllocation } from '@/lib/allocationUtils'
 import { isReservedCashWord, rescaleStocksToCash, residualCashPct } from '@/lib/cashAllocation'
 import type { ActionItem, TargetAllocationItem } from '@/types/database'
-import { FULL_SCREENING_CONFIG, EffectiveScreeningConfigSchema, type EffectiveScreeningConfig } from '@/lib/screeningConfig'
+import { FULL_SCREENING_CONFIG, EffectiveScreeningConfigSchema, type EffectiveScreeningConfig, ALLOWLIST_PASS_REASON, isAllowlisted } from '@/lib/screeningConfig'
 import type {
   CompanyFinancials,
   RatioKey,
@@ -307,6 +307,30 @@ export function decideTickerVerdict(
   }
   const compliant = [stocks, business, financial].every(p => !p.check.applied || p.check.outcome === 'pass')
   const usedEstimate = Object.values(ratios).some(x => x.source === 'ai_estimate')
+
+  // Always-allow list: accepted whatever the checks found. The checks are kept for display but marked not applied.
+  if (isAllowlisted(config, input.ticker)) {
+    const notApplied = (b: CheckBuild): ScreeningCheck => ({ ...b.check, applied: false })
+    return {
+      ticker:                     input.ticker,
+      name:                       input.name,
+      verdict:                    'compliant',
+      reasons:                    [ALLOWLIST_PASS_REASON],
+      security_type:              secType.type,
+      sic_code:                   input.sic_code,
+      sic_description:            input.sic_description,
+      reviewer_verdict:           verdict,
+      reviewer_reason:            r?.reason ?? null,
+      non_permissible_income_pct: npi,
+      ratios,
+      ratio_source:               usedEstimate ? 'ai_estimate' : 'polygon',
+      is_holding:                 input.is_holding,
+      excluded:                   false,
+      screened_at:                input.screened_at,
+      checks:                     { stocks_only: notApplied(stocks), business: notApplied(business), financial: notApplied(financial) },
+      allowlisted:                true,
+    }
+  }
   const passReason = config.islamic
     ? r?.reason ?? 'Passed all screens'
     : config.stocks_only ? 'Individual common stock (Islamic screening off)' : 'Not screened (screening off)'
@@ -460,6 +484,8 @@ export function getBuyBlockReason(
 ): string | null {
   // Never buy a reserved cash word (e.g. "CASH" is a real bank stock) — independent of every screening setting.
   if (isReservedCashWord(ticker)) return RESERVED_CASH_SKIP_REASON
+  // On the user's CURRENT always-allow list → accepted in every case (also for runs saved before it was added).
+  if (isAllowlisted(current, ticker)) return null
   if (!current.islamic && !current.stocks_only) return null
   const s = screening?.tickers.find(t => t.ticker === ticker) ?? null
   if (!current.islamic) return stocksOnlyBlock(s)
@@ -511,6 +537,7 @@ const TickerScreeningSchema = z.object({
   excluded:                   z.boolean(),
   screened_at:                z.string(),
   checks:                     z.object({ stocks_only: CheckSchema, business: CheckSchema, financial: CheckSchema }).optional(),
+  allowlisted:                z.boolean().optional(),
 })
 
 export const ShariahScreeningResultSchema = z.object({

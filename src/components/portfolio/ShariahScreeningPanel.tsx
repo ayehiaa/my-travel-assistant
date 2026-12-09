@@ -98,12 +98,14 @@ export default function ShariahScreeningPanel({ screening, current = FULL_SCREEN
               </div>
               <span
                 className={
-                  t.verdict === 'compliant'
+                  t.allowlisted
+                    ? 'shrink-0 rounded bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800'
+                    : t.verdict === 'compliant'
                     ? 'shrink-0 rounded bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-700'
                     : 'shrink-0 rounded bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700'
                 }
               >
-                {t.verdict === 'compliant' ? (runConfig.islamic ? 'Compliant' : 'Eligible') : (runConfig.islamic ? 'Not compliant' : 'Excluded')}
+                {t.allowlisted ? 'Always allowed' : t.verdict === 'compliant' ? (runConfig.islamic ? 'Compliant' : 'Eligible') : (runConfig.islamic ? 'Not compliant' : 'Excluded')}
               </span>
             </div>
             <p className="mt-1 break-words text-gray-700">{t.reasons[0] ?? '—'}</p>
@@ -154,12 +156,14 @@ export default function ShariahScreeningPanel({ screening, current = FULL_SCREEN
                 <td className="py-2 pr-3">
                   <span
                     className={
-                      t.verdict === 'compliant'
+                      t.allowlisted
+                        ? 'inline-block rounded bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800'
+                        : t.verdict === 'compliant'
                         ? 'inline-block rounded bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-700'
                         : 'inline-block rounded bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700'
                     }
                   >
-                    {t.verdict === 'compliant' ? (runConfig.islamic ? 'Compliant' : 'Eligible') : (runConfig.islamic ? 'Not compliant' : 'Excluded')}
+                    {t.allowlisted ? 'Always allowed' : t.verdict === 'compliant' ? (runConfig.islamic ? 'Compliant' : 'Eligible') : (runConfig.islamic ? 'Not compliant' : 'Excluded')}
                   </span>
                 </td>
                 <td className="py-2 pr-3 text-gray-700">

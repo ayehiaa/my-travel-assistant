@@ -19,6 +19,7 @@ import {
   type TickerScreeningInput,
 } from './shariahRules'
 import type { CompanyFinancials, ShariahScreeningResult, TickerScreening } from '@/types/shariah'
+import { ALLOWLIST_PASS_REASON, FULL_SCREENING_CONFIG } from '@/lib/screeningConfig'
 
 const emptyFin: CompanyFinancials = {
   period_end: null, total_liabilities: null, long_term_debt: null, current_debt: null, current_assets: null,
@@ -360,5 +361,49 @@ describe('summariseExclusionReasons', () => {
 
   it('handles no reasons', () => {
     expect(summariseExclusionReasons([])).toBe('none recorded')
+  })
+})
+
+describe('always-allow list', () => {
+  const allow = { ...FULL_SCREENING_CONFIG, allowlist: ['BANK'] }
+  const bank = input({ ticker: 'BANK', security_type: 'ETF', sic_code: '6021', reviewer: { ...goodReviewer, verdict: 'non_compliant', reason: 'Bank' } })
+
+  it('accepts an allow-listed ticker that fails every check, keeping the checks for display (not applied)', () => {
+    const s = decideTickerVerdict(bank, allow)
+    expect(s).toMatchObject({ verdict: 'compliant', excluded: false, allowlisted: true, reasons: [ALLOWLIST_PASS_REASON] })
+    expect(s.checks?.business).toMatchObject({ applied: false, outcome: 'fail' })
+    expect(s.checks?.stocks_only.applied).toBe(false)
+    expect(decideTickerVerdict(bank).verdict).toBe('non_compliant')
+  })
+
+  it('keeps an allow-listed ticker in the allocation', () => {
+    const res = applyShariahScreening(
+      [{ ticker: 'A', target_pct: 50, rationale: '' }, { ticker: 'BANK', target_pct: 50, rationale: '' }],
+      [screening('A', true), decideTickerVerdict(bank, allow)],
+      60,
+    )
+    expect(res.kept.map(k => k.ticker)).toEqual(['A', 'BANK'])
+    expect(res.excluded).toEqual([])
+  })
+
+  it('allows buys of tickers on the CURRENT allow list, even from old or missing screenings', () => {
+    const result: ShariahScreeningResult = { version: 1, screened_at: 'x', tickers: [screening('BANK', false)], excluded: [], config: FULL_SCREENING_CONFIG }
+    expect(getBuyBlockReason('BANK', result, allow)).toBeNull()
+    expect(getBuyBlockReason('BANK', null, allow)).toBeNull()
+    expect(getBuyBlockReason('BANK', result, FULL_SCREENING_CONFIG)).toBe(NOT_COMPLIANT_SKIP_REASON)
+    // Reserved cash words are never bought, allow-listed or not
+    expect(getBuyBlockReason('CASH', null, { ...FULL_SCREENING_CONFIG, allowlist: ['CASH'] })).toBe(RESERVED_CASH_SKIP_REASON)
+  })
+
+  it('blocks a ticker removed from the allow list again (it was never screened)', () => {
+    const stored = buildShariahScreeningResult([decideTickerVerdict(bank, allow)], [], 'x', allow)
+    expect(getBuyBlockReason('BANK', stored, FULL_SCREENING_CONFIG)).toBe(NOT_COMPLIANT_SKIP_REASON)
+  })
+
+  it('round-trips the allowlisted flag through the stored schema', () => {
+    const stored = buildShariahScreeningResult([decideTickerVerdict(bank, allow)], [], 'x', allow)
+    const read = readShariahScreening({ shariah_screening: stored, agent_outputs: {} } as never)
+    expect(read?.tickers[0].allowlisted).toBe(true)
+    expect(read?.config?.allowlist).toEqual(['BANK'])
   })
 })

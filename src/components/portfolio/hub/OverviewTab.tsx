@@ -60,7 +60,7 @@ function toHoldingView(
     cost_basis:       h.cost_basis ?? null,
     unrealized_pl:    h.unrealized_pl ?? null,
     unrealized_plpc:  h.unrealized_plpc ?? null,
-    shariah: badge.kind === 'unscreened' || badge.kind === 'off'
+    shariah: badge.kind === 'unscreened' || badge.kind === 'off' || badge.kind === 'allowed'
       ? { kind: badge.kind, reason: null, ratios: [], ratioSource: null, nonPermissibleIncomePct: null, screenedAt: null, recommendationId }
       : {
           kind:   badge.kind,

@@ -254,6 +254,14 @@ describe('shariahBadgeFor', () => {
     expect(shariahBadgeFor('AAPL', null)).toEqual({ kind: 'unscreened' })
   })
 
+  it('shows "always allowed" for a holding on the current allow list, even if it was flagged', () => {
+    const full = { islamic: true, business: true, financial: true, stocks_only: true }
+    expect(shariahBadgeFor('BAC', screening, { ...full, allowlist: ['BAC'] })).toEqual({ kind: 'allowed' })
+    // Screened as allow-listed, but no longer on the list → not screened (it was never checked)
+    const allowedRun = { ...screening, tickers: [{ ...t('BAC', 'compliant', ['Allowed']), allowlisted: true }] }
+    expect(shariahBadgeFor('BAC', allowedRun, full)).toEqual({ kind: 'unscreened' })
+  })
+
   it('shows "off" (not screened) when Islamic screening is off now or was off for the run (specs/030)', () => {
     const off = { islamic: false, business: false, financial: false, stocks_only: true }
     expect(shariahBadgeFor('BAC', screening, off)).toEqual({ kind: 'off' })

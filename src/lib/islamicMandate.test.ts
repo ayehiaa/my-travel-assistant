@@ -54,3 +54,14 @@ describe('buildScreeningMandate (specs/030)', () => {
     expect(m).not.toContain('INDIVIDUAL COMMON STOCKS')
   })
 })
+
+describe('always-allow list in the mandate', () => {
+  it('names the investor-approved exceptions after the mandate', () => {
+    const m = buildScreeningMandate({ islamic: true, business: true, financial: true, stocks_only: true, allowlist: ['AAPL', 'BRK.B'] })
+    expect(m.startsWith(ISLAMIC_MANDATE)).toBe(true)
+    expect(m).toContain('Investor-approved exceptions: AAPL, BRK.B')
+  })
+  it('adds nothing when every screen is off', () => {
+    expect(buildScreeningMandate({ islamic: false, business: false, financial: false, stocks_only: false, allowlist: ['AAPL'] })).toBe('')
+  })
+})
