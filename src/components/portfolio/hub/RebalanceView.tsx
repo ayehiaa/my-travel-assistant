@@ -10,6 +10,7 @@ import ReturnVsTarget from './ReturnVsTarget'
 import { readReturnMetrics } from '@/lib/returnMetrics'
 import { CASH_ROW_KEY, readCashTargetPct } from '@/lib/cashAllocation'
 import ProposedTrades from './ProposedTrades'
+import { readTradeDecision } from '@/lib/tradeDecision'
 import StocksChecked from './StocksChecked'
 import { buildStocksChecked } from '@/lib/stocksChecked'
 import { readSelection } from '@/lib/assistant/stockTrace'
@@ -99,6 +100,7 @@ export default function RebalanceView({
     day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London',
   })
   const trades = actions.filter(a => a.action !== 'hold').length
+  const decision = readTradeDecision(rec)
   const usage = readRunUsage(rec)
 
   const approvalPanel = autopilot.trigger === 'schedule' ? (
@@ -130,10 +132,18 @@ export default function RebalanceView({
           </span>
           <span>{runDate}</span>
           {!isLatest && <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">Not the latest</span>}
+          {decision && (
+            <span
+              className={`rounded-full px-2 py-0.5 font-semibold ${decision.decision === 'hold' ? 'bg-sky-100 text-sky-800' : 'bg-emerald-100 text-emerald-800'}`}
+            >
+              {decision.decision === 'hold' ? 'AI decision: hold' : 'AI decision: rebalance'}
+            </span>
+          )}
         </div>
-        <p className="mt-2 break-words text-sm leading-relaxed text-[var(--ink-2)]">{rec.summary_text ?? 'Summary not available.'}</p>
+        {decision?.reason && <p className="mt-2 break-words text-sm font-medium text-[var(--ink)]">{decision.reason}</p>}
+        <p className="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-[var(--ink-2)]">{rec.summary_text ?? 'Summary not available.'}</p>
         <p className="mt-2 text-xs text-[var(--ink-3)]">
-          {trades} trade{trades === 1 ? '' : 's'} proposed{screening && screening.excluded.length > 0 ? ` · ${screening.excluded.length} excluded by screening` : ''}
+          {trades === 0 && decision?.decision === 'hold' ? 'No trades today' : `${trades} trade${trades === 1 ? '' : 's'} proposed`}{screening && screening.excluded.length > 0 ? ` · ${screening.excluded.length} excluded by screening` : ''}
         </p>
       </section>
 

@@ -1,3 +1,5 @@
+import { hasNoTrades, readTradeDecision } from '@/lib/tradeDecision'
+import type { ActionItem } from '@/types/database'
 import { z } from 'zod'
 import { inngest } from '@/inngest/client'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -75,6 +77,12 @@ export const autopilotExecute = inngest.createFunction(
       }
 
       if (!(await userHasPortfolio(user_id, admin))) return record({ status: 'skipped', reason: 'Portfolio access is not enabled for this account' })
+
+      // The AI decided to hold (or nothing changed): no trades today, so no execution is requested
+      if (hasNoTrades((rec as { action_list?: ActionItem[] | null }).action_list)) {
+        const decision = readTradeDecision(rec as { agent_outputs?: unknown })
+        return record({ status: 'skipped', reason: decision?.decision === 'hold' ? 'The AI decided to hold — no trades today' : 'No trades proposed' })
+      }
 
       if ((await latestCompleteRecommendationId(user_id)) !== run_id) {
         return record({ status: 'skipped', reason: 'A newer recommendation exists' })

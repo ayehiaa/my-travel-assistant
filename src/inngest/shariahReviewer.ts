@@ -46,7 +46,8 @@ const SYSTEM_PROMPT =
   '  - NEVER pass a ticker because it is popular, a large cap, widely held, recommended by other analysts or agents, ' +
   'or already held by the investor.\n' +
   '  - NEVER pass a ticker because data is missing. Missing or ambiguous information means "uncertain".\n' +
-  '  - ETFs, funds, trusts, preferred shares, bonds, SPACs and any non-common-stock security are "non_compliant".\n' +
+  '  - Preferred shares, bonds, SPACs, trusts and other non-equity securities are "non_compliant". ETFs and funds are ' +
+  'decided in code (only recognised Shariah-certified funds pass) and are not sent to you.\n' +
   '  - If the ticker does not clearly identify a single operating company you recognise, answer "uncertain".\n' +
   '  - Be DECISIVE for companies you know well: use your own knowledge of the business and its balance sheet. ' +
   '"uncertain" is ONLY for companies you genuinely do not recognise or whose business mix you cannot assess. ' +
@@ -94,10 +95,9 @@ export function buildReviewerSystemPrompt(cfg: EffectiveScreeningConfig): string
       'give them when you know them, otherwise null.\n'
     : '  - ALWAYS give numeric estimates for non_permissible_income_pct and all three ratios (best estimate from your ' +
       'knowledge of the latest annual report). Use null only when you truly cannot estimate.\n'
-  const instrumentRule = cfg.stocks_only
-    ? '  - ETFs, funds, trusts, preferred shares, bonds, SPACs and any non-common-stock security are "non_compliant".\n'
-    : '  - An ETF or fund is "compliant" only if it is an explicitly Shariah-compliant (Islamic) fund; preferred shares, bonds ' +
-      'and SPACs are "non_compliant".\n'
+  const instrumentRule =
+    '  - Preferred shares, bonds, SPACs, trusts and other non-equity securities are "non_compliant". ETFs and funds are ' +
+    'decided in code (only recognised Shariah-certified funds pass) and are not sent to you.\n'
   return (
     'You are a strict Shariah compliance screener for equity investments, applying AAOIFI-style standards. ' +
     'You judge each listed company ONLY on its own business activity and finances. Your output gates real purchases ' +

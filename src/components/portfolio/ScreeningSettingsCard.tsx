@@ -173,8 +173,8 @@ export default function ScreeningSettingsCard({ initial, migrationApplied }: Pro
         </div>
         <Toggle
           id="screen-stocks-only"
-          label="Individual stocks only"
-          help="Common stocks only — no ETFs, funds, bonds or preferred shares. Works with or without Islamic screening."
+          label="Stocks and ETFs only"
+          help="Individual stocks and ETFs — no preferred shares, warrants, notes or bonds. With Islamic screening on, an ETF must be Shariah-certified (e.g. SPUS, HLAL). Works with or without Islamic screening."
           checked={draft.stocks_only}
           onChange={v => set('stocks_only', v)}
         />

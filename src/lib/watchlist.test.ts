@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { WATCHLIST_MAX, extraWatchlistTickers, normaliseWatchlist, readWatchlist } from './watchlist'
+import { WATCHLIST_MAX, extraWatchlistTickers, normaliseWatchlist, readWatchlist, watchlistScreeningNote } from './watchlist'
 
 describe('normaliseWatchlist', () => {
   it('upper-cases, strips $ and duplicates, keeps class suffixes', () => {
@@ -25,5 +25,17 @@ describe('readWatchlist', () => {
 describe('extraWatchlistTickers', () => {
   it('skips stocks already researched', () => {
     expect(extraWatchlistTickers(['NVDA', 'MSFT'], ['MSFT', 'AAPL'])).toEqual(['NVDA'])
+  })
+})
+
+describe('watchlistScreeningNote', () => {
+  it('reports the real verdict of each watchlist stock, in watchlist order', () => {
+    const note = watchlistScreeningNote(['MCO', 'DVA', 'NOPE', 'SPUS'], [
+      { ticker: 'DVA', verdict: 'compliant', reasons: ['Healthcare services'] },
+      { ticker: 'MCO', verdict: 'non_compliant', reasons: ['Interest-based finance'] },
+      { ticker: 'SPUS', verdict: 'compliant', reasons: ['x'], allowlisted: true },
+    ], true)
+    expect(note).toBe('Watchlist Shariah screening (checked in code with real data): MCO failed (Interest-based finance); DVA passed; SPUS always allowed.')
+    expect(watchlistScreeningNote([], [], true)).toBe('')
   })
 })

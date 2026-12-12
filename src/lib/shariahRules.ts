@@ -2,6 +2,9 @@ import { z } from 'zod'
 import { renormaliseAllocation, capAllocation } from '@/lib/allocationUtils'
 import { isReservedCashWord, rescaleStocksToCash, residualCashPct } from '@/lib/cashAllocation'
 import type { ActionItem, TargetAllocationItem } from '@/types/database'
+import {
+  MAX_STOCK_WEIGHT_PCT, SHARIAH_CERTIFIED_FUNDS, isAllowedInstrument, isFundType, isShariahCertifiedFund, positionCapPct,
+} from '@/lib/instruments'
 import { FULL_SCREENING_CONFIG, EffectiveScreeningConfigSchema, type EffectiveScreeningConfig, ALLOWLIST_PASS_REASON, isAllowlisted } from '@/lib/screeningConfig'
 import type {
   CompanyFinancials,
@@ -22,17 +25,17 @@ import type {
 
 /** AAOIFI limit: each ratio must be strictly below 30% of market capitalisation. */
 export const SHARIAH_RATIO_LIMIT_PCT = 30
-/** Maximum weight of a single stock in a target allocation. */
-export const MAX_STOCK_WEIGHT_PCT = 20
+/** Maximum weight of a single stock in a target allocation (funds: MAX_FUND_WEIGHT_PCT — see instruments.ts). */
+export { MAX_STOCK_WEIGHT_PCT, MAX_FUND_WEIGHT_PCT } from '@/lib/instruments'
 
 export const NOT_COMPLIANT_SKIP_REASON = 'Not Shariah-compliant'
 export const NO_SCREENING_SKIP_REASON =
   'Not Shariah-compliant — re-run the analysis (this recommendation predates Shariah screening)'
-export const NOT_COMMON_STOCK_SKIP_REASON = 'Not an individual common stock'
+export const NOT_COMMON_STOCK_SKIP_REASON = 'Not a stock or ETF (preferred shares, warrants, notes and bonds are not bought)'
 /** A reserved cash word ("CASH", "USD", a money-market symbol …) is never bought as a ticker (specs/031). */
 export const RESERVED_CASH_SKIP_REASON = 'Reserved cash word — cash is held as cash, never bought as a ticker'
 export const UNKNOWN_TYPE_SKIP_REASON =
-  'Security type unknown — re-run the analysis to confirm it is an individual common stock'
+  'Security type unknown — re-run the analysis to confirm it is a stock or ETF'
 /** Sell-note prefix for exclusions when Islamic screening is off (stocks-only exclusions). */
 export const SCREENING_EXCLUDED_NOTE_PREFIX = 'Excluded by screening'
 
@@ -44,9 +47,14 @@ export const RATIO_LABELS: Record<RatioKey, string> = {
 
 // ── Stocks-only ──────────────────────────────────────────────────────────────
 
-/** Only Polygon type "CS" (common stock) is allowed. Unknown type is not compliant. */
+/** Polygon type "CS" (common stock). Unknown type → false. */
 export function isCommonStock(type: string | null | undefined): boolean {
   return typeof type === 'string' && type.trim().toUpperCase() === 'CS'
+}
+
+/** A stock or ETF / fund the portfolio may hold (a recognised Shariah-certified fund always counts as a fund). */
+function allowedInstrument(ticker: string, type: string | null): boolean {
+  return isAllowedInstrument(type) || isShariahCertifiedFund(ticker)
 }
 
 // ── Business activity (SIC) ─────────────────────────────────────────────────
@@ -235,9 +243,11 @@ export function decideTickerVerdict(
 
   // ── Stocks only ──
   const secType = resolveSecurityType(input.security_type, r)
-  const stockReasons = isCommonStock(secType.type) ? [] : [secType.type
-    ? `Not an individual common stock (type ${secType.type}${secType.source === 'reviewer' ? ', per reviewer' : ''})`
-    : 'Security type unknown — cannot confirm it is a common stock']
+  const certifiedFund = isShariahCertifiedFund(input.ticker)
+  const fund = certifiedFund || isFundType(secType.type)
+  const stockReasons = allowedInstrument(input.ticker, secType.type) ? [] : [secType.type
+    ? `Not a stock or ETF (type ${secType.type}${secType.source === 'reviewer' ? ', per reviewer' : ''})`
+    : 'Security type unknown — cannot confirm it is a stock or ETF']
   const stocks: CheckBuild = {
     check:  { applied: config.stocks_only, outcome: stockReasons.length === 0 ? 'pass' : 'fail', reasons: stockReasons },
     listed: stockReasons,
@@ -245,16 +255,22 @@ export function decideTickerVerdict(
 
   // ── Business activity ──
   const businessReasons: string[] = []
-  const blocked = findBlockedSic(input.sic_code)
-  if (blocked) businessReasons.push(`Impermissible business activity: ${blocked} (SIC ${input.sic_code})`)
+  const blocked = fund ? null : findBlockedSic(input.sic_code)
   const verdict = r?.verdict ?? null
-  if (!r || verdict === null) {
-    businessReasons.push('Shariah reviewer gave no valid verdict')
-  } else if (verdict !== 'compliant') {
-    businessReasons.push(`Shariah reviewer: ${verdict === 'uncertain' ? 'uncertain' : 'non-compliant'} — ${r.reason}`)
+  if (fund) {
+    // A fund's holdings are screened by its own Shariah board — only recognised Shariah-certified funds pass.
+    if (!certifiedFund) businessReasons.push('ETF / fund is not a recognised Shariah-certified fund')
+  } else {
+    if (blocked) businessReasons.push(`Impermissible business activity: ${blocked} (SIC ${input.sic_code})`)
+    if (!r || verdict === null) {
+      businessReasons.push('Shariah reviewer gave no valid verdict')
+    } else if (verdict !== 'compliant') {
+      businessReasons.push(`Shariah reviewer: ${verdict === 'uncertain' ? 'uncertain' : 'non-compliant'} — ${r.reason}`)
+    }
   }
-  const businessDecisive: ScreeningCheckOutcome =
-    blocked || verdict === 'non_compliant' ? 'fail' : verdict === 'compliant' ? 'pass' : 'unknown'
+  const businessDecisive: ScreeningCheckOutcome = fund
+    ? (certifiedFund ? 'pass' : 'fail')
+    : blocked || verdict === 'non_compliant' ? 'fail' : verdict === 'compliant' ? 'pass' : 'unknown'
   const business: CheckBuild = {
     check:  { applied: config.business, outcome: outcomeOf(config.business, businessReasons, businessDecisive), reasons: businessReasons },
     listed: businessReasons,
@@ -263,9 +279,11 @@ export function decideTickerVerdict(
   // ── Financial ratios + non-permissible income ──
   const financialReasons: string[] = []
   const npi = r?.non_permissible_income_pct ?? null
-  const npiReason = npi === null
-    ? 'Non-permissible income share unknown'
-    : npi >= 5 ? `Non-permissible income ${npi.toFixed(1)}% (limit 5%)` : null
+  const npiReason = fund
+    ? null
+    : npi === null
+      ? 'Non-permissible income share unknown'
+      : npi >= 5 ? `Non-permissible income ${npi.toFixed(1)}% (limit 5%)` : null
   if (npiReason) financialReasons.push(npiReason)
 
   const est = r?.ratio_estimates
@@ -280,7 +298,9 @@ export function decideTickerVerdict(
     cash_and_securities: ratioFor(input.polygonRatios.cash_and_securities, est?.cash_and_securities_pct),
     receivables:         ratioFor(input.polygonRatios.receivables, est?.receivables_pct),
   }
-  for (const key of Object.keys(ratios) as RatioKey[]) {
+  // Company ratios do not apply to a fund: its Shariah board applies them to every holding.
+  if (fund && !certifiedFund) financialReasons.push('Company financial ratios do not apply to a fund — only Shariah-certified funds are accepted')
+  for (const key of (fund ? [] : Object.keys(ratios)) as RatioKey[]) {
     const ratio = ratios[key]
     if (ratio.status === 'pass') continue
     financialReasons.push(ratio.value_pct === null
@@ -288,13 +308,14 @@ export function decideTickerVerdict(
       : `${RATIO_LABELS[key]} ${ratio.value_pct.toFixed(1)}% (limit ${SHARIAH_RATIO_LIMIT_PCT}%${ratio.source === 'ai_estimate' ? ', AI estimate' : ''})`)
   }
   const ratioStatuses = Object.values(ratios).map(x => x.status)
-  const financialDecisive: ScreeningCheckOutcome =
-    (npi !== null && npi >= 5) || ratioStatuses.includes('fail')
+  const financialDecisive: ScreeningCheckOutcome = fund
+    ? (certifiedFund ? 'pass' : 'fail')
+    : (npi !== null && npi >= 5) || ratioStatuses.includes('fail')
       ? 'fail'
       : npi !== null && ratioStatuses.every(x => x === 'pass') ? 'pass' : 'unknown'
   // With the business check applied, a failed / missing reviewer verdict already explains the income share
   // (spec 019 listed the income reason only for a "compliant" verdict) — keep the combined list unchanged.
-  const npiSubsumed = config.business && verdict !== 'compliant'
+  const npiSubsumed = !fund && config.business && verdict !== 'compliant'
   const financial: CheckBuild = {
     check:  { applied: config.financial, outcome: outcomeOf(config.financial, financialReasons, financialDecisive), reasons: financialReasons },
     listed: npiSubsumed && npiReason ? financialReasons.filter(x => x !== npiReason) : financialReasons,
@@ -332,8 +353,8 @@ export function decideTickerVerdict(
     }
   }
   const passReason = config.islamic
-    ? r?.reason ?? 'Passed all screens'
-    : config.stocks_only ? 'Individual common stock (Islamic screening off)' : 'Not screened (screening off)'
+    ? certifiedFund ? `Shariah-certified fund (${SHARIAH_CERTIFIED_FUNDS[input.ticker.toUpperCase()]}) — its Shariah board screens the holdings` : r?.reason ?? 'Passed all screens'
+    : config.stocks_only ? `${fund ? 'ETF / fund' : 'Common stock'} (Islamic screening off)` : 'Not screened (screening off)'
 
   return {
     ticker:                     input.ticker,
@@ -405,7 +426,12 @@ export function applyShariahScreening(
 
   // Removed stocks' weight goes to the remaining stocks (cash unchanged); whatever the cap cannot place goes to cash.
   const rescaled = cashTargetPct === undefined ? renormaliseAllocation(positive) : rescaleStocksToCash(positive, cashTargetPct)
-  const kept = capAllocation(rescaled, capPct)
+  // A fund (ETF) may be up to MAX_FUND_WEIGHT_PCT; a single company's stock up to capPct.
+  const isFund = (ticker: string) => {
+    const s = byTicker.get(ticker)
+    return isShariahCertifiedFund(ticker) || isFundType(s?.security_type ?? null)
+  }
+  const kept = capAllocation(rescaled, a => positionCapPct(isFund(a.ticker), capPct))
   return {
     kept,
     excluded: Array.from(excludedMap, ([ticker, reasons]) => ({ ticker, reasons })),
@@ -459,8 +485,9 @@ export function screeningCoversConfig(screening: ShariahScreeningResult | null, 
 }
 
 function stocksOnlyBlock(s: TickerScreening | null): string | null {
+  if (s && isShariahCertifiedFund(s.ticker)) return null
   if (!s || !s.security_type) return UNKNOWN_TYPE_SKIP_REASON
-  return isCommonStock(s.security_type) ? null : NOT_COMMON_STOCK_SKIP_REASON
+  return isAllowedInstrument(s.security_type) ? null : NOT_COMMON_STOCK_SKIP_REASON
 }
 
 function passed(s: TickerScreening, key: 'business' | 'financial'): boolean {

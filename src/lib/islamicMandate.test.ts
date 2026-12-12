@@ -48,10 +48,12 @@ describe('buildScreeningMandate (specs/030)', () => {
     expect(m).not.toContain('alcohol')
   })
 
-  it('Islamic on without stocks-only → Shariah funds allowed wording, no blanket ETF ban', () => {
-    const m = buildScreeningMandate({ ...full, stocks_only: false })
-    expect(m).toContain('explicitly Shariah-compliant fund')
-    expect(m).not.toContain('INDIVIDUAL COMMON STOCKS')
+  it('Islamic on → Shariah-certified ETFs are allowed and named; no blanket ETF ban', () => {
+    for (const m of [buildScreeningMandate({ ...full, stocks_only: false }), buildScreeningMandate({ ...full, business: false }), ISLAMIC_MANDATE]) {
+      expect(m).toContain('Shariah-certified ETFs')
+      expect(m).toContain('SPUS')
+      expect(m).toContain('one ETF / fund may be up to 50%')
+    }
   })
 })
 

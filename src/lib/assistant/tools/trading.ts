@@ -14,6 +14,7 @@ import type { ToolInput } from '../toolDefs'
 import { ToolError, type ToolContext } from './context'
 import { traceStock } from '../stockTrace'
 import { buildStocksChecked } from '@/lib/stocksChecked'
+import { readTradeDecision } from '@/lib/tradeDecision'
 
 /**
  * Server only — Trading (Portfolio add-on) tools. READ ONLY: nothing here submits, cancels or changes anything.
@@ -88,6 +89,7 @@ export async function latestRecommendation(ctx: ToolContext) {
   return {
     run_at: rec.run_at,
     trigger: autopilot.trigger,
+    trade_decision: readTradeDecision(rec),
     approval_status: autopilot.approval_status,
     cash_target_pct: readCashTargetPct(rec as { agent_outputs?: unknown }),
     target_allocation: allocation.slice(0, 30).map(a => ({ ticker: a.ticker, target_pct: a.target_pct, rationale: String(a.rationale ?? '').slice(0, 240) })),
@@ -224,7 +226,7 @@ export async function screeningSettings(ctx: ToolContext) {
     islamic_screening: s.islamic_enabled,
     business_activity_screen: s.business_screen,
     financial_ratio_screen: s.financial_screen,
-    individual_stocks_only: s.stocks_only,
+    stocks_and_etfs_only: s.stocks_only,
     always_allowed: s.allowlist,
     always_allowed_note: 'Always-allowed tickers skip every screening check (Islamic and stocks-only) at analysis and when trading.',
     summary: describeScreeningConfig(cfg),

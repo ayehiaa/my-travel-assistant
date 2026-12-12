@@ -80,9 +80,9 @@ describe('reviewerModeFor + labels', () => {
 
   it('describes the config', () => {
     expect(describeScreeningConfig(effectiveScreeningConfig(s({ financial_screen: false }))))
-      .toBe('Screening: business activity only · individual stocks only')
+      .toBe('Screening: business activity only · stocks and ETFs only')
     expect(describeScreeningConfig(effectiveScreeningConfig(s({ islamic_enabled: false, stocks_only: false }))))
-      .toBe('Screening: Islamic screening off · ETFs / funds allowed')
+      .toBe('Screening: Islamic screening off · any security type')
   })
 })
 
@@ -90,7 +90,7 @@ describe('screeningWeakenings', () => {
   it('lists every check that is turned off; enabling never needs confirmation', () => {
     expect(screeningWeakenings(DEFAULT_SCREENING_SETTINGS, s({ islamic_enabled: false }))).toHaveLength(2)
     expect(screeningWeakenings(DEFAULT_SCREENING_SETTINGS, s({ financial_screen: false }))[0]).toContain('financial ratios')
-    expect(screeningWeakenings(DEFAULT_SCREENING_SETTINGS, s({ stocks_only: false }))[0]).toContain('common stock')
+    expect(screeningWeakenings(DEFAULT_SCREENING_SETTINGS, s({ stocks_only: false }))[0]).toContain('preferred shares')
     expect(screeningChangeNeedsConfirm(s({ islamic_enabled: false }), DEFAULT_SCREENING_SETTINGS)).toBe(false)
     expect(screeningChangeNeedsConfirm(DEFAULT_SCREENING_SETTINGS, DEFAULT_SCREENING_SETTINGS)).toBe(false)
   })

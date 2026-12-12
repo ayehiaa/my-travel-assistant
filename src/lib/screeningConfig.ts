@@ -15,7 +15,7 @@ export interface ScreeningSettings {
   business_screen:  boolean
   /** Financial: the three AAOIFI 30% ratios AND non-permissible income < 5%. */
   financial_screen: boolean
-  /** Independent of Islamic: individual common stocks only (no ETFs / funds / bonds / preferreds). */
+  /** Independent of Islamic: stocks and ETFs / funds only (no preferreds, warrants, notes or bonds). */
   stocks_only:      boolean
 }
 
@@ -146,7 +146,7 @@ export function describeScreeningConfig(cfg: EffectiveScreeningConfig): string {
       ? 'business activity + financial ratios'
       : cfg.business ? 'business activity only' : 'financial ratios only'
   const allow = cfg.allowlist && cfg.allowlist.length > 0 ? ` · always allowed: ${cfg.allowlist.join(', ')}` : ''
-  return `Screening: ${islamic} · ${cfg.stocks_only ? 'individual stocks only' : 'ETFs / funds allowed'}${allow}`
+  return `Screening: ${islamic} · ${cfg.stocks_only ? 'stocks and ETFs only' : 'any security type'}${allow}`
 }
 
 /**
@@ -159,7 +159,7 @@ export function screeningWeakenings(before: ScreeningSettings, after: ScreeningS
   const out: string[] = []
   if (b.business && !a.business) out.push('impermissible business activity (banking, alcohol, gambling, weapons …)')
   if (b.financial && !a.financial) out.push('the AAOIFI financial ratios and non-permissible income')
-  if (b.stocks_only && !a.stocks_only) out.push('being an individual common stock (ETFs, funds and preferred shares become possible)')
+  if (b.stocks_only && !a.stocks_only) out.push('being a stock or ETF (preferred shares, warrants, notes and bonds become possible)')
   return out
 }
 

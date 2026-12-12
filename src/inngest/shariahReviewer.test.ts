@@ -127,8 +127,11 @@ describe('configurable reviewer (specs/030)', () => {
     expect(p).toContain('ALWAYS give numeric estimates')
   })
 
-  it('stocks-only off: funds may pass only when explicitly Shariah-compliant', () => {
-    expect(buildReviewerSystemPrompt({ ...full, stocks_only: false })).toContain('explicitly Shariah-compliant (Islamic) fund')
+  it('funds are decided in code (Shariah-certified list) in every config; preferreds and bonds fail', () => {
+    for (const p of [buildReviewerSystemPrompt(full), buildReviewerSystemPrompt({ ...full, stocks_only: false })]) {
+      expect(p).toContain('ETFs and funds are decided in code')
+      expect(p).toContain('Preferred shares, bonds')
+    }
   })
 
   it('business-only schema accepts entries without estimates; full schema rejects them', () => {

@@ -100,7 +100,7 @@ describe('screening chip (specs/030)', () => {
     const biz = buildStatusChips({ ...input, screening: { islamic: true, business: true, financial: false, stocks_only: true } })
     expect(biz[0]).toMatchObject({ label: 'Shariah: business only', tone: 'shariah_reduced' })
     const off = buildStatusChips({ ...input, screening: { islamic: false, business: false, financial: false, stocks_only: false } })
-    expect(off[0]).toMatchObject({ label: 'Shariah: off', title: 'Screening: Islamic screening off · ETFs / funds allowed' })
+    expect(off[0]).toMatchObject({ label: 'Shariah: off', title: 'Screening: Islamic screening off · any security type' })
   })
   it('no chip when the config is not provided', () => {
     expect(buildStatusChips(input)).toEqual([])
