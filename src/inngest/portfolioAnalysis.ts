@@ -1,3 +1,6 @@
+import { currentAllocation, effectiveTradeDecision, holdActionList } from '@/lib/tradeDecision'
+import { watchlistScreeningNote } from '@/lib/watchlist'
+import { isFundType, isShariahCertifiedFund } from '@/lib/instruments'
 import { z } from 'zod'
 import { inngest } from '@/inngest/client'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -646,6 +649,13 @@ export const portfolioAnalysis = inngest.createFunction(
     // Reserved cash words (CASH, USD, money-market symbols …) are converted into cash and never validated as tickers.
     const { allocation: validatedAllocation, cash_target_pct: synthCashPct, proposed: proposedTickers = [], stripped: strippedTickers = [] } = await step.run('validate-tickers', async (): Promise<{ allocation: TargetAllocationItem[]; cash_target_pct: number; proposed: string[]; stripped: string[] }> => {
       try {
+        // Hold day: the AI decided not to trade — keep the current weights (screening can still force sells)
+        if (effectiveTradeDecision(synthResult.trade_decision, isNewPortfolio) === 'hold') {
+          const current = currentAllocation(snapshot)
+          if (current.allocation.length > 0) {
+            return { allocation: current.allocation, cash_target_pct: current.cash_target_pct, proposed: current.allocation.map(a => a.ticker), stripped: [] }
+          }
+        }
         // Idempotent re-extraction also covers a synthesizer result memoised before specs/031 (no cash field)
         const { stocks, cash_target_pct } = extractCashEntries(synthResult.target_allocation, synthResult.cash_target_pct ?? 0)
         const existingTickerSet = new Set(snapshot.holdings.map(h => h.ticker))
@@ -711,8 +721,10 @@ export const portfolioAnalysis = inngest.createFunction(
     const { verdicts: reviewerVerdicts, usage: reviewerUsage } = await step.run('shariah-review', async (): Promise<ReviewerRunResult> => {
       if (!screeningConfig.islamic) return { verdicts: {}, usage: null }
       try {
-        // Always-allowed tickers skip screening, so they are not sent to the (paid) AI reviewer
-        const toReview = reviewerInputs.filter(i => !isAllowlisted(screeningConfig, i.ticker))
+        // Always-allowed tickers skip screening, and ETFs / funds are decided in code (Shariah-certified list),
+        // so neither is sent to the (paid) AI reviewer
+        const toReview = reviewerInputs.filter(i =>
+          !isAllowlisted(screeningConfig, i.ticker) && !isShariahCertifiedFund(i.ticker) && !isFundType(i.security_type))
         return await runShariahReviewer(toReview, await requireRunApiKey(user_id), screeningConfig)
       } catch (err) {
         await markRunError(err)
@@ -766,18 +778,28 @@ export const portfolioAnalysis = inngest.createFunction(
         cash_target_pct: Math.min(100, Math.max(0, screened.cash_target_pct)),
         converted:       synthResult.cash_converted ?? [],
       })
-      const actionList = annotateActionList(
+      const tradeDecision = effectiveTradeDecision(synthResult.trade_decision, isNewPortfolio)
+      const screenedActions = annotateActionList(
         computeActionList(snapshot.holdings, snapshot.cash_usd, screened.kept, cashAllocation.cash_target_pct),
         screened.excluded,
         screeningConfig.islamic ? NOT_COMPLIANT_SKIP_REASON : SCREENING_EXCLUDED_NOTE_PREFIX,
       )
+      // Hold day: nothing is bought or sold except holdings that failed screening
+      const actionList = tradeDecision === 'hold'
+        ? holdActionList(screenedActions, screened.excluded.map(e => e.ticker))
+        : screenedActions
+      // The REAL screening verdict of every watchlist stock (never the AI's guess)
+      const watchNote = screeningConfig.islamic || screeningConfig.stocks_only
+        ? watchlistScreeningNote(watchlistTickers, screenings, screeningConfig.islamic)
+        : ''
+      const summaryText = watchNote ? `${synthResult.summary_text}\n\n${watchNote}` : synthResult.summary_text
 
       const { error } = await admin
         .from('recommendations')
         .update({
           target_allocation: screened.kept,
           action_list:       actionList,
-          summary_text:      synthResult.summary_text,
+          summary_text:      summaryText,
           conflict_notes:    synthResult.conflict_notes,
           // Compact copy that survives even when the shariah_screening migration is not applied;
           // cash target + the real-return metrics the synthesizer saw (specs/031) live here too.
@@ -785,6 +807,8 @@ export const portfolioAnalysis = inngest.createFunction(
             ...agentOutputs, shariah_review: screening, usage, cash_allocation: cashAllocation, return_metrics: returnMetrics,
             // Which stocks this run looked at — lets My Assistant answer "why didn't it pick X?" (no migration)
             selection: { universe: tickers, is_new_portfolio: isNewPortfolio, watchlist: watchlistTickers, proposed: proposedTickers, stripped: strippedTickers },
+            // The AI's daily decision: trade today, or hold (no migration)
+            trade_decision: { decision: tradeDecision, reason: synthResult.decision_reason ?? '' },
           },
           status:            'complete',
           updated_at:        now,

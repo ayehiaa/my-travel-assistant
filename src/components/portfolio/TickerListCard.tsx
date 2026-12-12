@@ -38,7 +38,7 @@ const LISTS: Record<ListKind, {
     endpoint:         '/api/portfolio/screening-allowlist',
     responseKey:      'allowlist',
     title:            'Always allow',
-    description:      'Stocks you accept in every case. They skip all screening checks (Shariah and stocks-only), are never removed or sold for screening reasons, and can always be bought. Position caps and risk limits still apply. This list does not add stocks to the analysis — use the watchlist for that.',
+    description:      'Stocks you accept in every case. They skip all screening checks (Shariah and the stocks-and-ETFs rule), are never removed or sold for screening reasons, and can always be bought. Position caps and risk limits still apply. This list does not add stocks to the analysis — use the watchlist for that.',
     max:              SCREENING_ALLOWLIST_MAX,
     migrationWarning: ALLOWLIST_MIGRATION_WARNING,
     placeholder:      'e.g. AAPL',

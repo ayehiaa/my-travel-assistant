@@ -1,3 +1,4 @@
+import { positionCapPct } from '@/lib/instruments'
 import { z } from 'zod'
 import type { ActionItem, AlpacaOrderResult } from '@/types/database'
 import type { ShariahScreeningResult } from '@/types/shariah'
@@ -209,6 +210,8 @@ export interface RiskPlan {
   items: ActionItem[]
   /** Tickers whose SELL is a forced Shariah sell. */
   forcedSellTickers: string[]
+  /** ETF / fund tickers: their position cap is the fund cap (MAX_FUND_WEIGHT_PCT), not the single-stock cap. */
+  fundTickers?: string[]
 }
 
 export interface RiskSummary {
@@ -303,18 +306,20 @@ export function applyRiskLimits(plan: RiskPlan, account: RiskAccount, limits: Ri
     update('turnover', o => resizeOrder(o, orderValueUsd(o) * factor, note, block), () => note)
   }
 
-  // 3. Position cap (buys).
-  const positionCapUsd = (limits.max_position_pct / 100) * portfolioValue
+  // 3. Position cap (buys). Funds (ETFs) use the fund cap; single stocks the user's limit.
+  const funds = new Set(plan.fundTickers ?? [])
+  const capPctFor = (ticker: string) => positionCapPct(funds.has(ticker), limits.max_position_pct)
   update('position', (o) => {
     if (o.action !== 'buy') return null
+    const capPct = capPctFor(o.ticker)
     const held = Math.max(0, account.positions[o.ticker] ?? 0)
-    const allowed = positionCapUsd - held
-    const note = `Trimmed so ${o.ticker} stays at or below the ${fmtPct(limits.max_position_pct)} position cap`
+    const allowed = (capPct / 100) * portfolioValue - held
+    const note = `Trimmed so ${o.ticker} stays at or below the ${fmtPct(capPct)} position cap`
     const block = held > 0
-      ? `Blocked — ${o.ticker} is already ${fmtPct((held / portfolioValue) * 100)} of the portfolio (cap ${fmtPct(limits.max_position_pct)})`
-      : `Blocked — would exceed the ${fmtPct(limits.max_position_pct)} position cap`
+      ? `Blocked — ${o.ticker} is already ${fmtPct((held / portfolioValue) * 100)} of the portfolio (cap ${fmtPct(capPct)})`
+      : `Blocked — would exceed the ${fmtPct(capPct)} position cap`
     return resizeOrder(o, allowed, note, block)
-  }, o => `Trimmed so ${o.ticker} stays at or below the ${fmtPct(limits.max_position_pct)} position cap`)
+  }, o => `Trimmed so ${o.ticker} stays at or below the ${fmtPct(capPctFor(o.ticker))} position cap`)
 
   // 4. Cash buffer (buys) — planned sell proceeds count as incoming cash.
   const bufferUsd = (limits.min_cash_buffer_pct / 100) * portfolioValue

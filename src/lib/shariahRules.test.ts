@@ -188,12 +188,18 @@ describe('decideTickerVerdict', () => {
     expect(viaReviewer.verdict).toBe('compliant')
     expect(viaReviewer.security_type).toBe('CS')
 
+    // A fund per the reviewer is treated as an ETF: under Islamic screening it must be Shariah-certified
     const etf = decideTickerVerdict(input({ security_type: null, reviewer: { ...goodReviewer, instrument_type: 'etf_or_fund' } }))
     expect(etf.verdict).toBe('non_compliant')
-    expect(etf.reasons.join(' ')).toContain('per reviewer')
+    expect(etf.security_type).toBe('ETF')
+    expect(etf.reasons).toContain('ETF / fund is not a recognised Shariah-certified fund')
+
+    const preferred = decideTickerVerdict(input({ security_type: null, reviewer: { ...goodReviewer, instrument_type: 'preferred' } }))
+    expect(preferred.verdict).toBe('non_compliant')
+    expect(preferred.reasons.join(' ')).toContain('per reviewer')
 
     const unknownType = decideTickerVerdict(input({ security_type: null, reviewer: { ...goodReviewer, instrument_type: null } }))
-    expect(unknownType.reasons).toContain('Security type unknown — cannot confirm it is a common stock')
+    expect(unknownType.reasons).toContain('Security type unknown — cannot confirm it is a stock or ETF')
   })
 
   it('Polygon security type wins over the reviewer', () => {
@@ -405,5 +411,26 @@ describe('always-allow list', () => {
     const read = readShariahScreening({ shariah_screening: stored, agent_outputs: {} } as never)
     expect(read?.tickers[0].allowlisted).toBe(true)
     expect(read?.config?.allowlist).toEqual(['BANK'])
+  })
+})
+
+describe('ETFs in the allocation (50% fund cap)', () => {
+  it('lets a Shariah-certified ETF reach 50% while single stocks stay at 20%', () => {
+    const spus = decideTickerVerdict(input({ ticker: 'SPUS', security_type: 'ETF', sic_code: null, reviewer: null }))
+    expect(spus.verdict).toBe('compliant')
+    const res = applyShariahScreening(
+      [
+        { ticker: 'SPUS', target_pct: 60, rationale: '' },
+        { ticker: 'A', target_pct: 25, rationale: '' },
+        { ticker: 'B', target_pct: 15, rationale: '' },
+      ],
+      [spus, screening('A', true), screening('B', true)],
+      undefined, true, 0,
+    )
+    const w = Object.fromEntries(res.kept.map(k => [k.ticker, k.target_pct]))
+    expect(w.SPUS).toBeCloseTo(50)
+    expect(w.A).toBeCloseTo(20)
+    expect(w.B).toBeCloseTo(20)
+    expect(res.cash_target_pct).toBeCloseTo(10)
   })
 })

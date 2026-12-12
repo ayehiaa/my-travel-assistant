@@ -1,3 +1,4 @@
+import { isFundType, isShariahCertifiedFund } from '@/lib/instruments'
 import { z } from 'zod'
 import { getBuyBlockReason } from '@/lib/shariahRules'
 import { FULL_SCREENING_CONFIG, type EffectiveScreeningConfig } from '@/lib/screeningConfig'
@@ -556,6 +557,12 @@ export interface RiskCheckedPlan {
   summary: RiskSummary
 }
 
+/** Tickers in the plan that are ETFs / funds (stored screening type, or a recognised Shariah-certified fund). Pure. */
+export function fundTickersOf(items: ActionItem[], screening: ShariahScreeningResult | null): string[] {
+  const types = new Map((screening?.tickers ?? []).map(t => [t.ticker, t.security_type]))
+  return items.map(i => i.ticker).filter(t => isShariahCertifiedFund(t) || isFundType(types.get(t) ?? null))
+}
+
 /**
  * THE shared planner used by the preview route and the execution engine: Alpaca inputs → planOrders (Shariah guard,
  * settlement, sizing) → applyRiskLimits. What the preview shows is exactly what the engine enforces.
@@ -579,7 +586,10 @@ export async function buildRiskCheckedPlan(
   ])
   const planned = planOrders({ executionId: params.executionId, items: params.items, screening: params.screening, screeningConfig: params.screeningConfig, ...inputs })
   return applyRiskLimits(
-    { orders: planned, items: params.items, forcedSellTickers: forcedSellTickers(params.items, params.screening) },
+    {
+      orders: planned, items: params.items, forcedSellTickers: forcedSellTickers(params.items, params.screening),
+      fundTickers: fundTickersOf(params.items, params.screening),
+    },
     account,
     params.limits,
   )

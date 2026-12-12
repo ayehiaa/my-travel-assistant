@@ -8,7 +8,7 @@ interface Props {
   current?: EffectiveScreeningConfig
 }
 
-const CHECK_LABEL = { stocks_only: 'stocks only', business: 'business activity', financial: 'financial ratios' } as const
+const CHECK_LABEL = { stocks_only: 'stocks / ETFs only', business: 'business activity', financial: 'financial ratios' } as const
 
 /** "Not applied: financial ratios (would fail)" — disabled checks are shown for information only (specs/030). */
 export function notAppliedSummary(t: TickerScreening): string | null {
@@ -48,7 +48,7 @@ export default function ShariahScreeningPanel({ screening, current = FULL_SCREEN
       <p className="rounded-lg border border-[var(--rule)] bg-[var(--paper-2)] px-4 py-3 text-sm text-[var(--ink-2)]">
         {current.stocks_only
           ? 'Islamic screening is off. This recommendation has no screening data, so buys are blocked until the analysis is ' +
-            're-run to confirm each ticker is an individual common stock. Sells are still allowed.'
+            're-run to confirm each ticker is a stock or ETF. Sells are still allowed.'
           : 'Screening is off — buys from this recommendation are not checked.'}
       </p>
     )
@@ -76,7 +76,7 @@ export default function ShariahScreeningPanel({ screening, current = FULL_SCREEN
         </p>
       )}
       <p className="text-sm text-gray-600">
-        {runConfig.stocks_only ? 'Individual common stocks only. ' : ''}
+        {runConfig.stocks_only ? 'Stocks and ETFs only. ' : ''}
         {runConfig.financial
           ? `Each ratio must be under ${SHARIAH_RATIO_LIMIT_PCT}% of market cap and non-permissible income under 5% of revenue. `
           : ''}

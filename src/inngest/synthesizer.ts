@@ -4,7 +4,7 @@ import { ANNUALISE_MIN_DAYS, MIN_HISTORY_DAYS, describeTarget, type HoldingMomen
 import { extractCashEntries, normaliseWithCash } from '@/lib/cashAllocation'
 import { withIslamicMandate } from '@/lib/islamicMandate'
 import { FULL_SCREENING_CONFIG, type EffectiveScreeningConfig } from '@/lib/screeningConfig'
-import { MAX_STOCK_WEIGHT_PCT } from '@/lib/shariahRules'
+import { MAX_FUND_WEIGHT_PCT, MAX_STOCK_WEIGHT_PCT, shariahFundList } from '@/lib/instruments'
 import { callClaude } from '@/lib/aiCall'
 import { assertCompleteResponse } from '@/lib/aiResponse'
 import type { AiCallUsage } from '@/lib/aiCost'
@@ -39,7 +39,13 @@ export interface SynthesizerOutput {
   cash_converted?: string[]
   summary_text: string
   conflict_notes: string
+  /** 'hold' = no rebalancing today (the current weights are kept). Absent on results memoised before this → 'rebalance'. */
+  trade_decision?: TradeDecision
+  /** One or two sentences: why trade today, or why holding is better. */
+  decision_reason?: string
 }
+
+export type TradeDecision = 'rebalance' | 'hold'
 
 export interface SynthesizerRunResult {
   result: SynthesizerOutput
@@ -57,6 +63,8 @@ export const SynthesisSchema = z.object({
   cash_target_pct: z.number().min(0).max(100).optional().default(0),
   summary_text:   z.string(),
   conflict_notes: z.string(),
+  trade_decision:  z.enum(['rebalance', 'hold']).optional().default('rebalance'),
+  decision_reason: z.string().optional().default(''),
 }).refine(
   o => {
     const sum = o.target_allocation.reduce((s, i) => s + i.target_pct, 0) + o.cash_target_pct
@@ -80,13 +88,16 @@ export function finaliseSynthesis(validated: z.infer<typeof SynthesisSchema>): S
     cash_converted:    converted,
     summary_text:      validated.summary_text,
     conflict_notes:    validated.conflict_notes,
+    trade_decision:    validated.trade_decision,
+    decision_reason:   validated.decision_reason,
   }
 }
 
 const OUTPUT_HEADER =
   'You are a senior portfolio strategist synthesizing analysis from multiple specialised agents ' +
   'into a unified investment recommendation. ' +
-  'Return ONLY a raw JSON object (no markdown, no code fences) with exactly four fields: ' +
+  'Return ONLY a raw JSON object (no markdown, no code fences) with exactly six fields: ' +
+  '"trade_decision" ("rebalance" or "hold"), "decision_reason" (1–2 sentences), ' +
   '"target_allocation" (array of { ticker, target_pct, rationale }), ' +
   '"cash_target_pct" (number 0–100: share of the account to keep in cash), ' +
   '"summary_text" (100–200 word overall assessment string), ' +
@@ -102,14 +113,31 @@ export const CASH_RULES =
   'towards the target.\n' +
   '  - The stock target_pct values plus cash_target_pct must sum to 100.\n\n'
 
+/** Daily runs: the model decides whether trading today is worth it (exported for tests). */
+export const TRADE_DECISION_RULES =
+  'TRADE DECISION — this analysis runs every trading day, so you must decide whether trading TODAY is worthwhile:\n' +
+  '  - Choose "hold" (no trades) unless there is a material reason to change the portfolio: new information that changes ' +
+  'the investment case for a position, a position well away from the weight you would choose, a concentration or risk ' +
+  'problem, or a clearly better opportunity.\n' +
+  '  - Ordinary daily or weekly price moves are NOT a reason to trade. Frequent trading costs money (spreads) and tends ' +
+  'to buy high and sell low.\n' +
+  '  - If you choose "hold", set target_allocation to the CURRENT weights of the holdings (and cash_target_pct to the ' +
+  'current cash share); the app keeps the portfolio exactly as it is. Positions that fail screening are still sold.\n' +
+  '  - If you choose "rebalance", change only what the reason calls for.\n' +
+  '  - decision_reason: 1–2 sentences explaining the decision.\n\n'
+
+const OUTPUT_FORMAT_DECISION =
+  '  trade_decision: "rebalance" | "hold"\n' +
+  '  decision_reason: string (1–2 sentences)\n'
+
 const OUTPUT_FORMAT_ALLOCATION =
   '  target_allocation: array of { ticker: string, target_pct: number, rationale: string } ' +
-  '(stocks only; rationale max 20 words per ticker)\n' +
+  '(stocks and ETFs only — never cash; rationale max 20 words per ticker)\n' +
   '  cash_target_pct: number (0–100; stocks + cash_target_pct must sum to 100%)\n'
 
 const TICKER_RULES =
-  '  1. Use only real, valid US-traded ticker symbols of individual common stocks (e.g. "MSFT", "AAPL"). ' +
-  'Never use ETFs, funds, bonds or preferred shares.\n' +
+  '  1. Use only real, valid US-traded ticker symbols of individual common stocks or ETFs (e.g. "MSFT", "AAPL", "SPUS"). ' +
+  'Never use bonds, preferred shares, warrants, or leveraged / inverse ETFs.\n' +
   '  2. Never invent tickers or use sector labels as tickers (e.g. "Tech_Stocks" is invalid).\n'
 
 const TICKER_RULES_ANY_SECURITY =
@@ -123,27 +151,36 @@ export function synthesizerWording(cfg: EffectiveScreeningConfig): {
   newHoldingsLine: string
 } {
   const compliant = cfg.islamic ? 'Shariah-compliant ' : ''
+  const etfs = cfg.islamic ? `Shariah-certified ETFs (${shariahFundList()})` : 'broad, low-cost ETFs'
+  const caps = `no single company's stock may exceed ${MAX_STOCK_WEIGHT_PCT}% and no single ETF may exceed ${MAX_FUND_WEIGHT_PCT}%`
+  const etfLine =
+    `  - ETFs are treated like any other position. Use ${etfs} where they improve diversification — a broad one can be the ` +
+    'core of the portfolio, with individual stocks around it. Only ETFs are allowed to go above the single-stock limit.\n'
   if (cfg.stocks_only) {
     return {
       tickerRules: TICKER_RULES,
       newPortfolioRules:
-        `  - Allocate across 6–10 individual ${compliant}common stocks sized for the risk profile; no single stock may exceed ${MAX_STOCK_WEIGHT_PCT}%.\n` +
-        '  - No ETFs, funds, bonds or preferred shares — diversify across sectors with individual stocks instead.\n',
+        `  - Allocate across 5–10 ${compliant}positions (individual common stocks and ETFs) sized for the risk profile; ${caps}.\n` +
+        etfLine +
+        '  - No bonds, preferred shares, warrants or leveraged / inverse ETFs.\n',
       newHoldingsLine:
-        `You may recommend new individual ${compliant}common stocks not currently in the portfolio if they would help close the gap. ` +
-        `No single stock may exceed ${MAX_STOCK_WEIGHT_PCT}% of the portfolio. Holdings that are ETFs, funds, bonds or otherwise ` +
-        `${cfg.islamic ? 'non-compliant' : 'not individual common stocks'} should be given 0%.\n`,
+        `You may recommend new ${compliant}stocks or ${etfs} not currently in the portfolio if they would improve it. ` +
+        `Position limits: ${caps}. ` +
+        `Holdings that are bonds, preferred shares or otherwise ${cfg.islamic ? 'non-compliant' : 'not stocks or ETFs'} should be given 0%.\n` +
+        etfLine,
     }
   }
   return {
     tickerRules: TICKER_RULES_ANY_SECURITY,
     newPortfolioRules:
-      `  - Allocate across 6–10 ${compliant}positions sized for the risk profile; no single position may exceed ${MAX_STOCK_WEIGHT_PCT}%.\n` +
-      '  - Prefer individual common stocks; a broad ETF is allowed. No bonds or preferred shares.\n',
+      `  - Allocate across 5–10 ${compliant}positions sized for the risk profile; ${caps}.\n` +
+      etfLine +
+      '  - No bonds or preferred shares.\n',
     newHoldingsLine:
-      `You may recommend new ${compliant}stocks or ETFs not currently in the portfolio if they would help close the gap. ` +
-      `No single position may exceed ${MAX_STOCK_WEIGHT_PCT}% of the portfolio.` +
-      (cfg.islamic ? ' Holdings that are non-compliant should be given 0%.\n' : '\n'),
+      `You may recommend new ${compliant}stocks or ETFs not currently in the portfolio if they would improve it. ` +
+      `Position limits: ${caps}.` +
+      (cfg.islamic ? ' Holdings that are non-compliant should be given 0%.\n' : '\n') +
+      etfLine,
   }
 }
 
@@ -152,9 +189,11 @@ export function watchlistSection(watchlist: readonly string[]): string {
   if (watchlist.length === 0) return ''
   return (
     `--- WATCHLIST ---\nThe investor asked for these stocks to be considered on every run: ${watchlist.join(', ')}.\n` +
-    'Weigh each one on the agent analysis like any candidate. Include one only if it genuinely fits the risk profile and target; ' +
-    'otherwise leave it out. Watchlist stocks do not count toward the limit on new instruments. ' +
-    'In summary_text, say briefly for each watchlist stock whether it was included and why.\n\n'
+    'Weigh each one on the agent analysis like any candidate, on INVESTMENT MERIT ONLY. Include one only if it genuinely fits ' +
+    'the risk profile and target; otherwise leave it out. Watchlist stocks do not count toward the limit on new instruments.\n' +
+    'Do NOT guess whether a watchlist stock passes or fails Shariah / screening, and never exclude one because you suspect it ' +
+    'might fail: every stock is screened in code with real data after you answer, and the real verdict is added to the summary.\n' +
+    'In summary_text, say briefly for each watchlist stock whether it was included and the investment reason.\n\n'
   )
 }
 
@@ -178,7 +217,7 @@ function buildNewPortfolioPrompt(
     watchlistSection(watchlist) +
     'Construction rules:\n' +
     wording.newPortfolioRules +
-    `  - Prefer the researched candidates, but you may use other valid US-listed ${cfg.stocks_only ? 'common stocks' : 'securities'} if the agent analysis supports it.\n` +
+    `  - Prefer the researched candidates, but you may use other valid US-listed ${cfg.stocks_only ? 'stocks or ETFs' : 'securities'} if the agent analysis supports it.\n` +
     '  - Orders are whole shares, so very small positions may not be executable for small accounts.\n' +
     '  - There is no performance history yet: do not describe a performance gap; explain how the allocation is ' +
     'positioned to reach the target return.\n\n' +
@@ -186,7 +225,9 @@ function buildNewPortfolioPrompt(
     wording.tickerRules +
     '  3. All recommended tickers will be validated against market data — invalid tickers will be stripped.\n\n' +
     CASH_RULES +
-    'Output format — return a JSON object with exactly these four keys:\n' +
+    'This is a new portfolio, so trade_decision must be "rebalance".\n\n' +
+    'Output format — return a JSON object with exactly these six keys:\n' +
+    OUTPUT_FORMAT_DECISION +
     OUTPUT_FORMAT_ALLOCATION +
     '  summary_text: string (100–200 word overall assessment of the new portfolio and why it fits the risk profile and target)\n' +
     '  conflict_notes: string (1–2 sentences on agent disagreements, or "" if none)'
@@ -234,11 +275,12 @@ export function buildPerformanceSection(
         `  Gap (period):            ${signed(m.gap_pct)} (${behind ? 'behind target' : 'ahead of target'}; ` +
         `window under ${ANNUALISE_MIN_DAYS} days, so it is compared unannualised)\n\n`
     }
-    text += 'IMPORTANT — your allocation MUST address this gap:\n' +
+    text += 'How to use this gap:\n' +
       (behind
-        ? `  The portfolio is ${Math.abs(m.gap_pct).toFixed(2)} points behind its target. ` +
-          'Overweight instruments with stronger growth profiles or introduce new higher-return instruments. ' +
-          'Reduce or eliminate positions whose recent momentum is too weak to contribute to the target.\n\n'
+        ? `  The portfolio is ${Math.abs(m.gap_pct).toFixed(2)} points behind its target. Consider whether the mix is ` +
+          'positioned well for the target over the coming months, but do NOT chase short-term moves: a gap measured over ' +
+          'weeks is mostly market noise, and selling recent losers to buy recent winners usually hurts. If the target is ' +
+          'unrealistic for the risk profile, say so rather than taking excessive risk to close it.\n\n'
         : '  The portfolio is ahead of its target. Assess whether to maintain positioning or reduce risk ' +
           'to lock in gains while preserving the ability to stay on target.\n\n')
   }
@@ -286,10 +328,12 @@ function buildSystemPrompt(
     '  3. Limit new additions to a maximum of 3 new instruments per recommendation (watchlist stocks excluded).\n' +
     '  4. All recommended tickers will be validated against market data — invalid tickers will be stripped.\n\n' +
     CASH_RULES +
-    'Output format — return a JSON object with exactly these four keys:\n' +
+    TRADE_DECISION_RULES +
+    'Output format — return a JSON object with exactly these six keys:\n' +
+    OUTPUT_FORMAT_DECISION +
     OUTPUT_FORMAT_ALLOCATION +
     (hasGap
-      ? '  summary_text: string (100–200 word overall assessment; must mention the performance gap and how the allocation addresses it)\n'
+      ? '  summary_text: string (100–200 word overall assessment; mention the performance gap and how the portfolio is positioned for the target)\n'
       : '  summary_text: string (100–200 word overall assessment; say there is not enough history for a performance verdict yet and how the mix is positioned for the target)\n') +
     '  conflict_notes: string (1–2 sentences on agent disagreements, or "" if none)'
   )

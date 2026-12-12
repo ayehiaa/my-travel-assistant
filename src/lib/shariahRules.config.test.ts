@@ -53,8 +53,12 @@ const FINANCIAL_ONLY = cfg({ business: false })
 const bank = input({ ticker: 'JPM', sic_code: '6021', reviewer: { ...goodReviewer, verdict: 'non_compliant', reason: 'Bank' } })
 // A permissible business with a failing debt ratio
 const leveraged = input({ ticker: 'LEV', polygonRatios: computePolygonRatios(highDebtFin, 1000) })
-// An ETF with otherwise clean data
+// A conventional (not Shariah-certified) ETF with otherwise clean data
 const etf = input({ ticker: 'VOO', security_type: 'ETF' })
+// A Shariah-certified ETF
+const spus = input({ ticker: 'SPUS', security_type: 'ETF', sic_code: null, reviewer: null })
+// A preferred share — never bought
+const pfd = input({ ticker: 'XPFD', security_type: 'PFD' })
 
 describe('decideTickerVerdict with a screening config', () => {
   it('full config: same verdicts as spec 019, every check applied', () => {
@@ -99,22 +103,30 @@ describe('decideTickerVerdict with a screening config', () => {
     expect(noIncome.reasons).toContain('Non-permissible income share unknown')
   })
 
-  it('stocks only (Islamic off): only the security type can fail, the reviewer is not needed', () => {
+  it('stocks and ETFs only (Islamic off): ETFs pass like stocks; only other security types fail', () => {
     expect(decideTickerVerdict({ ...bank, reviewer: null }, STOCKS_ONLY).verdict).toBe('compliant')
     expect(decideTickerVerdict({ ...leveraged, reviewer: null }, STOCKS_ONLY).verdict).toBe('compliant')
-    const e = decideTickerVerdict({ ...etf, reviewer: null }, STOCKS_ONLY)
-    expect(e.verdict).toBe('non_compliant')
-    expect(e.reasons[0]).toContain('type ETF')
+    expect(decideTickerVerdict({ ...etf, reviewer: null }, STOCKS_ONLY).verdict).toBe('compliant')
+    const p = decideTickerVerdict({ ...pfd, reviewer: null }, STOCKS_ONLY)
+    expect(p.verdict).toBe('non_compliant')
+    expect(p.reasons[0]).toContain('type PFD')
   })
 
   it('stocks only with the reviewer skipped: unknown Polygon type fails', () => {
     const v = decideTickerVerdict(input({ security_type: null, reviewer: null }), STOCKS_ONLY)
     expect(v.verdict).toBe('non_compliant')
-    expect(v.reasons).toEqual(['Security type unknown — cannot confirm it is a common stock'])
+    expect(v.reasons).toEqual(['Security type unknown — cannot confirm it is a stock or ETF'])
   })
 
-  it('Islamic on, stocks-only off: an ETF can pass when the Islamic parts pass', () => {
-    expect(decideTickerVerdict(etf, cfg({ stocks_only: false })).verdict).toBe('compliant')
+  it('Islamic on: only Shariah-certified ETFs pass (with or without stocks-only); no AI review needed', () => {
+    for (const c of [FULL_SCREENING_CONFIG, cfg({ stocks_only: false })]) {
+      const s = decideTickerVerdict(spus, c)
+      expect(s.verdict).toBe('compliant')
+      expect(s.reasons[0]).toMatch(/Shariah-certified fund/)
+      const v = decideTickerVerdict(etf, c)
+      expect(v.verdict).toBe('non_compliant')
+      expect(v.reasons).toContain('ETF / fund is not a recognised Shariah-certified fund')
+    }
     expect(decideTickerVerdict(bank, cfg({ stocks_only: false })).verdict).toBe('non_compliant')
   })
 
@@ -160,21 +172,22 @@ describe('stored config', () => {
 })
 
 describe('getBuyBlockReason with the CURRENT config', () => {
-  const full = resultFor(FULL_SCREENING_CONFIG, [input(), bank, leveraged, etf])
+  const full = resultFor(FULL_SCREENING_CONFIG, [input(), bank, leveraged, etf, spus, pfd])
   const legacy: ShariahScreeningResult = { ...full, config: undefined, tickers: full.tickers.map(t => ({ ...t, checks: undefined })) }
   const stocksOnlyRun = resultFor(STOCKS_ONLY, [{ ...input(), reviewer: null }, { ...etf, reviewer: null }])
-  const offRun = resultFor(OFF, [{ ...input(), reviewer: null }, { ...etf, reviewer: null }])
+  const offRun = resultFor(OFF, [{ ...input(), reviewer: null }, { ...etf, reviewer: null }, { ...pfd, reviewer: null }])
 
   it('Islamic off + stocks-only off → never blocks, even without screening data', () => {
     expect(getBuyBlockReason('ANY', null, OFF)).toBeNull()
     expect(getBuyBlockReason('JPM', full, OFF)).toBeNull()
   })
 
-  it('stocks-only only → blocks non-common stocks using the stored type; no stored type → blocks', () => {
+  it('stocks-and-ETFs only → blocks other security types using the stored type; no stored type → blocks', () => {
     expect(getBuyBlockReason('MSFT', full, STOCKS_ONLY)).toBeNull()
     expect(getBuyBlockReason('JPM', full, STOCKS_ONLY)).toBeNull()
-    expect(getBuyBlockReason('VOO', full, STOCKS_ONLY)).toBe(NOT_COMMON_STOCK_SKIP_REASON)
-    expect(getBuyBlockReason('VOO', offRun, STOCKS_ONLY)).toBe(NOT_COMMON_STOCK_SKIP_REASON)
+    expect(getBuyBlockReason('VOO', full, STOCKS_ONLY)).toBeNull()
+    expect(getBuyBlockReason('XPFD', full, STOCKS_ONLY)).toBe(NOT_COMMON_STOCK_SKIP_REASON)
+    expect(getBuyBlockReason('XPFD', offRun, STOCKS_ONLY)).toBe(NOT_COMMON_STOCK_SKIP_REASON)
     expect(getBuyBlockReason('NEW', full, STOCKS_ONLY)).toBe(UNKNOWN_TYPE_SKIP_REASON)
     expect(getBuyBlockReason('MSFT', null, STOCKS_ONLY)).toBe(UNKNOWN_TYPE_SKIP_REASON)
   })
@@ -183,7 +196,10 @@ describe('getBuyBlockReason with the CURRENT config', () => {
     expect(getBuyBlockReason('MSFT', full, FULL_SCREENING_CONFIG)).toBeNull()
     expect(getBuyBlockReason('JPM', full, FULL_SCREENING_CONFIG)).toBe(NOT_COMPLIANT_SKIP_REASON)
     expect(getBuyBlockReason('LEV', full, FULL_SCREENING_CONFIG)).toBe(NOT_COMPLIANT_SKIP_REASON)
-    expect(getBuyBlockReason('VOO', full, FULL_SCREENING_CONFIG)).toBe(NOT_COMMON_STOCK_SKIP_REASON)
+    // A conventional ETF fails the Islamic check; a Shariah-certified ETF is bought like a stock
+    expect(getBuyBlockReason('VOO', full, FULL_SCREENING_CONFIG)).toBe(NOT_COMPLIANT_SKIP_REASON)
+    expect(getBuyBlockReason('SPUS', full, FULL_SCREENING_CONFIG)).toBeNull()
+    expect(getBuyBlockReason('XPFD', full, FULL_SCREENING_CONFIG)).toBe(NOT_COMMON_STOCK_SKIP_REASON)
     expect(getBuyBlockReason('MSFT', null, FULL_SCREENING_CONFIG)).toBe(NO_SCREENING_SKIP_REASON)
   })
 
@@ -192,7 +208,8 @@ describe('getBuyBlockReason with the CURRENT config', () => {
     expect(getBuyBlockReason('JPM', full, BUSINESS_ONLY)).toBe(NOT_COMPLIANT_SKIP_REASON)
     expect(getBuyBlockReason('JPM', full, FINANCIAL_ONLY)).toBeNull()
     expect(getBuyBlockReason('LEV', full, FINANCIAL_ONLY)).toBe(NOT_COMPLIANT_SKIP_REASON)
-    expect(getBuyBlockReason('VOO', full, cfg({ stocks_only: false }))).toBeNull()
+    expect(getBuyBlockReason('VOO', full, cfg({ stocks_only: false }))).toBe(NOT_COMPLIANT_SKIP_REASON)
+    expect(getBuyBlockReason('SPUS', full, cfg({ stocks_only: false }))).toBeNull()
   })
 
   it('a recommendation created while screening was off (or with fewer parts) → re-run message', () => {
@@ -204,22 +221,23 @@ describe('getBuyBlockReason with the CURRENT config', () => {
   })
 
   it('a run without stocks-only is re-checked from the stored type when stocks-only is on now', () => {
-    const noStocks = resultFor(cfg({ stocks_only: false }), [input(), etf])
-    expect(getBuyBlockReason('VOO', noStocks, FULL_SCREENING_CONFIG)).toBe(NOT_COMMON_STOCK_SKIP_REASON)
+    const noStocks = resultFor(cfg({ stocks_only: false }), [input(), pfd])
+    expect(getBuyBlockReason('XPFD', noStocks, FULL_SCREENING_CONFIG)).toBe(NOT_COMMON_STOCK_SKIP_REASON)
     expect(getBuyBlockReason('MSFT', noStocks, FULL_SCREENING_CONFIG)).toBeNull()
   })
 
   it('legacy screenings (no stored config) keep the verdict rule', () => {
     expect(getBuyBlockReason('MSFT', legacy, BUSINESS_ONLY)).toBeNull()
     expect(getBuyBlockReason('LEV', legacy, BUSINESS_ONLY)).toBe(NOT_COMPLIANT_SKIP_REASON)
-    expect(getBuyBlockReason('VOO', legacy, STOCKS_ONLY)).toBe(NOT_COMMON_STOCK_SKIP_REASON)
+    expect(getBuyBlockReason('XPFD', legacy, STOCKS_ONLY)).toBe(NOT_COMMON_STOCK_SKIP_REASON)
+    expect(getBuyBlockReason('VOO', legacy, STOCKS_ONLY)).toBeNull()
   })
 })
 
 describe('allocation + sell notes when Islamic screening is off', () => {
   it('uses a neutral error message and note prefix', () => {
-    const s = [decideTickerVerdict({ ...etf, reviewer: null }, STOCKS_ONLY)]
-    expect(() => applyShariahScreening([{ ticker: 'VOO', target_pct: 100, rationale: '' }], s, 20, false)).toThrow(/no eligible stocks/)
+    const s = [decideTickerVerdict({ ...pfd, reviewer: null }, STOCKS_ONLY)]
+    expect(() => applyShariahScreening([{ ticker: 'XPFD', target_pct: 100, rationale: '' }], s, 20, false)).toThrow(/no eligible stocks/)
     const sell: ActionItem = { ticker: 'VOO', action: 'sell', current_pct: 10, target_pct: 0, current_usd: 100, target_usd: 0, delta_usd: -100 } as ActionItem
     const [annotated] = annotateActionList([sell], [{ ticker: 'VOO', reasons: ['Not an individual common stock (type ETF)'] }], SCREENING_EXCLUDED_NOTE_PREFIX)
     expect(annotated.note).toBe('Excluded by screening: Not an individual common stock (type ETF)')

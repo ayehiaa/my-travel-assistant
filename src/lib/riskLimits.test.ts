@@ -220,6 +220,21 @@ describe('applyRiskLimits', () => {
     expect(r.orders[1].error_message).toContain('already 25%')
   })
 
+  it('ETFs / funds get the 50% fund cap; single stocks keep the user limit', () => {
+    const plan = {
+      orders: [buy('SPUS', 4000), buy('A', 2000)],
+      items: [item('SPUS', 'buy', 10, 50), item('A', 'buy', 0, 20)],
+      forcedSellTickers: [],
+      fundTickers: ['SPUS'],
+    }
+    const r = applyRiskLimits(plan, account({ positions: { SPUS: 1000 }, cash: 9000 }), { ...LOOSE, max_position_pct: 20 })
+    expect(r.orders[0].notional).toBe(4000) // 1000 held + 4000 = 50% — allowed
+    expect(r.orders[1].notional).toBe(2000) // 20% — allowed
+    const over = applyRiskLimits({ ...plan, orders: [buy('SPUS', 6000)] }, account({ positions: { SPUS: 1000 }, cash: 9000 }), { ...LOOSE, max_position_pct: 20 })
+    expect(over.orders[0].notional).toBe(4000)
+    expect(over.adjustments[0].reason).toContain('50% position cap')
+  })
+
   it('cash buffer scales buys and counts planned sell proceeds', () => {
     // equity 10k, buffer 2% = 200, cash 1000 + sells 500 → 1300 spendable for 2600 of buys
     const plan = {

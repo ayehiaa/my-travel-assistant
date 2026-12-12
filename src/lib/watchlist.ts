@@ -36,3 +36,25 @@ export function extraWatchlistTickers(watchlist: readonly string[], researched: 
   const seen = new Set(researched.map(t => t.toUpperCase()))
   return watchlist.filter(t => !seen.has(t.toUpperCase()))
 }
+
+/**
+ * One line with the REAL screening verdict (checked in code with market data) of every watchlist stock, appended to the
+ * run summary so it never relies on the AI's guesses. Empty when there is no watchlist or nothing was screened. Pure.
+ */
+export function watchlistScreeningNote(
+  watchlist: readonly string[],
+  screenings: ReadonlyArray<{ ticker: string; verdict: 'compliant' | 'non_compliant'; reasons: string[]; allowlisted?: boolean }>,
+  islamic: boolean,
+): string {
+  const byTicker = new Map(screenings.map(s => [s.ticker, s]))
+  const parts: string[] = []
+  for (const t of watchlist) {
+    const s = byTicker.get(t)
+    if (!s) continue
+    if (s.allowlisted) parts.push(`${t} always allowed`)
+    else if (s.verdict === 'compliant') parts.push(`${t} passed`)
+    else parts.push(`${t} failed (${s.reasons[0] ?? 'did not pass'})`)
+  }
+  if (parts.length === 0) return ''
+  return `Watchlist ${islamic ? 'Shariah ' : ''}screening (checked in code with real data): ${parts.join('; ')}.`
+}
