@@ -34,3 +34,33 @@ export function daysOutsideUKInWindow(
 
   return Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1
 }
+
+// Start of a rolling window that ends on referenceDate: the same calendar
+// day `years` years earlier (e.g. 28 Jun 2027 → 28 Jun 2022 for 5 years).
+export function rollingWindowStart(referenceDate: string, years: number): Date {
+  const start = new Date(referenceDate)
+  start.setFullYear(start.getFullYear() - years)
+  return start
+}
+
+// Total days abroad, across all trips, inside the `years`-year window
+// ending on referenceDate. A trip counts from its first flight out to its
+// last flight home; travel days themselves don't count.
+export function daysAbroadInRollingWindow(
+  trips: { legs: { departure_at: string }[] }[],
+  referenceDate: string,
+  years: number,
+): number {
+  const windowEnd   = new Date(referenceDate)
+  const windowStart = rollingWindowStart(referenceDate, years)
+  const startIso = windowStart.toISOString()
+  const endIso   = windowEnd.toISOString()
+
+  return trips.reduce((acc, t) => {
+    if (!t.legs.length) return acc
+    const firstDep = t.legs[0].departure_at
+    const lastDep  = t.legs[t.legs.length - 1].departure_at
+    if (firstDep > endIso || lastDep < startIso) return acc
+    return acc + daysOutsideUKInWindow(firstDep, lastDep, windowStart, windowEnd)
+  }, 0)
+}

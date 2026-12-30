@@ -16,6 +16,8 @@ interface Props {
   canImportGmail: boolean
   daysUsed: number
   annualMax: number
+  fiveYearDays: number
+  fiveYearMax: number
   referenceDate: string | null
   upcoming: TripWithUsers[]
   past: TripWithUsers[]
@@ -25,7 +27,7 @@ interface Props {
 }
 
 export default function DashboardClient({
-  firstName, ownerFirstName, isAssistant, canImportGmail, daysUsed, annualMax, referenceDate,
+  firstName, ownerFirstName, isAssistant, canImportGmail, daysUsed, annualMax, fiveYearDays, fiveYearMax, referenceDate,
   upcoming, past, canDelete, atTripLimit, expensesByTripId,
 }: Props) {
   const [showModal, setShowModal] = useState(false)
@@ -51,6 +53,8 @@ export default function DashboardClient({
         isAssistant={isAssistant}
         daysUsed={daysUsed}
         daysMax={annualMax}
+        fiveYearDays={fiveYearDays}
+        fiveYearMax={fiveYearMax}
         referenceDate={referenceDate}
         onLogPastTrip={() => setShowModal(true)}
         onImportFromGmail={canImportGmail ? handleImportFromGmail : undefined}
