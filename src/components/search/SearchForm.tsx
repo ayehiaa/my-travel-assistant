@@ -2,6 +2,7 @@
 
 import AirportAutocomplete from './AirportAutocomplete'
 import { LegFormState, TimeSlot } from '@/types/flights'
+import { MAX_SEARCH_LEGS } from '@/lib/tripLimits'
 
 type TripType = 'round_trip' | 'multi_city'
 
@@ -53,7 +54,7 @@ export default function SearchForm({
               fontFamily: 'var(--sans)',
             }}
           >
-            {type === 'round_trip' ? 'Round trip' : 'Multi-city · up to 3 legs'}
+            {type === 'round_trip' ? 'Round trip' : `Multi-city · up to ${MAX_SEARCH_LEGS} legs`}
           </button>
         ))}
       </div>
@@ -263,7 +264,7 @@ function MultiCityStack({
 
       {/* Actions below the card */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 16 }}>
-        {legs.length < 3 ? (
+        {legs.length < MAX_SEARCH_LEGS ? (
           <button
             type="button"
             onClick={onAddLeg}
@@ -277,7 +278,7 @@ function MultiCityStack({
             + Add leg
           </button>
         ) : (
-          <span style={{ fontSize: 12, color: 'rgba(255,255,255,.6)' }}>Maximum 3 legs</span>
+          <span style={{ fontSize: 12, color: 'rgba(255,255,255,.6)' }}>Maximum {MAX_SEARCH_LEGS} legs</span>
         )}
 
         <button

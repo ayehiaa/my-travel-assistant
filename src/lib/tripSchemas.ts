@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MAX_TRIP_LEGS } from './tripLimits'
 
 const isoDatetime = z.string().datetime({ local: true })
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD')
@@ -17,7 +18,7 @@ export const SearchLegSchema = z.object({
 export const SearchTripSchema = z.object({
   source:    z.literal('search'),
   trip_type: z.enum(['round_trip', 'multi_city']),
-  legs:      z.array(SearchLegSchema).min(2).max(3),
+  legs:      z.array(SearchLegSchema).min(2).max(MAX_TRIP_LEGS),
 })
 
 // ── Manual trip schemas ───────────────────────────────────────────────────────
@@ -31,7 +32,7 @@ export const ManualLegSchema = z.object({
 export const ManualTripSchema = z.object({
   source:    z.literal('manual'),
   trip_type: z.enum(['round_trip', 'multi_city']),
-  legs:      z.array(ManualLegSchema).min(2).max(3),
+  legs:      z.array(ManualLegSchema).min(2).max(MAX_TRIP_LEGS),
 })
 
 export const TripInsertSchema = z.discriminatedUnion('source', [SearchTripSchema, ManualTripSchema])

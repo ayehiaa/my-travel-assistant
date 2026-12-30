@@ -9,6 +9,7 @@ import {
   MultiCitySearchRequest,
   RoundTripSearchRequest,
 } from '@/types/flights'
+import { MAX_SEARCH_LEGS } from '@/lib/tripLimits'
 
 type TripType = 'round_trip' | 'multi_city'
 type SearchStatus = 'idle' | 'loading' | 'success' | 'error'
@@ -24,7 +25,7 @@ const defaultLeg = (): LegFormState => ({
 export function useFlightSearch() {
   const router = useRouter()
   const [tripType, setTripTypeState] = useState<TripType>('round_trip')
-  // round_trip: 2 legs (outbound + return). multi_city: starts with 1, user adds up to 3.
+  // round_trip: 2 legs (outbound + return). multi_city: starts with 1, user adds up to MAX_SEARCH_LEGS.
   const [legs, setLegs] = useState<LegFormState[]>([defaultLeg(), defaultLeg()])
   const [searchStatus, setSearchStatus] = useState<SearchStatus>('idle')
   const [searchError, setSearchError] = useState('')
@@ -54,10 +55,10 @@ export function useFlightSearch() {
     })
   }, [])
 
-  // Multi-city only: adds a leg (max 3), auto-populating origin and, for the 3rd leg, destination.
+  // Multi-city only: adds a leg (max MAX_SEARCH_LEGS), auto-populating origin and, for the 3rd leg, destination.
   const addLeg = useCallback(() => {
     setLegs(prev => {
-      if (prev.length >= 3) return prev
+      if (prev.length >= MAX_SEARCH_LEGS) return prev
       const newLeg = defaultLeg()
       newLeg.origin = prev[prev.length - 1].destination
       if (prev.length === 2) {
