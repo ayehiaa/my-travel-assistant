@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { daysOutsideUK, daysOutsideUKInWindow } from './daysCalculator'
+import { daysOutsideUK, daysOutsideUKInWindow, daysAbroadInRollingWindow, rollingWindowStart } from './daysCalculator'
 
 describe('daysOutsideUK', () => {
   it('returns 4 for May 5 → May 10 (the documented example)', () => {
@@ -64,5 +64,36 @@ describe('daysOutsideUKInWindow', () => {
     const { windowStart, windowEnd } = win('2026-01-01', '2026-01-10')
     // days abroad extends beyond window on both sides → count entire window: 1–10 Jan = 10 days
     expect(daysOutsideUKInWindow('2025-12-01T10:00:00', '2026-01-20T10:00:00', windowStart, windowEnd)).toBe(10)
+  })
+})
+
+const trip = (...dates: string[]) => ({ legs: dates.map(d => ({ departure_at: `${d}T00:00:00.000Z` })) })
+
+describe('rollingWindowStart', () => {
+  it('goes back the same calendar day N years', () => {
+    expect(rollingWindowStart('2027-06-28', 5).toISOString().slice(0, 10)).toBe('2022-06-28')
+    expect(rollingWindowStart('2027-06-28', 1).toISOString().slice(0, 10)).toBe('2026-06-28')
+  })
+})
+
+describe('daysAbroadInRollingWindow', () => {
+  const trips = [
+    trip('2022-06-25', '2022-06-27'),                             // before 5-year window
+    trip('2022-06-20', '2022-07-10'),                             // straddles window start
+    trip('2023-04-01', '2023-04-08', '2023-04-15', '2023-04-16'), // 4 flights → 14 days
+    trip('2026-07-01', '2026-07-11'),                             // 9 days, inside both windows
+  ]
+
+  it('counts the 5-year window ending on the reference date', () => {
+    // straddler: 28 Jun → 9 Jul 2022 = 12 days; + 14 + 9
+    expect(daysAbroadInRollingWindow(trips, '2027-06-28', 5)).toBe(12 + 14 + 9)
+  })
+
+  it('counts the 12-month window the same way', () => {
+    expect(daysAbroadInRollingWindow(trips, '2027-06-28', 1)).toBe(9)
+  })
+
+  it('ignores trips with no legs', () => {
+    expect(daysAbroadInRollingWindow([{ legs: [] }], '2027-06-28', 5)).toBe(0)
   })
 })

@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { rollingWindowStart } from '@/lib/daysCalculator'
 
 interface Props {
   firstName: string
@@ -8,17 +9,19 @@ interface Props {
   isAssistant: boolean
   daysUsed: number
   daysMax: number
+  fiveYearDays: number
+  fiveYearMax: number
   referenceDate: string | null
   onLogPastTrip: () => void
   onImportFromGmail?: () => void
 }
 
-export default function DashboardHero({ firstName, ownerFirstName, isAssistant, daysUsed, daysMax, referenceDate, onLogPastTrip, onImportFromGmail }: Props) {
-  const pct = Math.min(100, (daysUsed / daysMax) * 100)
-  const remaining = daysMax - daysUsed
-
+export default function DashboardHero({ firstName, ownerFirstName, isAssistant, daysUsed, daysMax, fiveYearDays, fiveYearMax, referenceDate, onLogPastTrip, onImportFromGmail }: Props) {
   const windowEnd = referenceDate
     ? new Date(referenceDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+    : null
+  const fiveYearStart = referenceDate
+    ? rollingWindowStart(referenceDate, 5).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
     : null
 
   return (
@@ -85,29 +88,50 @@ export default function DashboardHero({ firstName, ownerFirstName, isAssistant, 
         </div>
       </div>
 
-      {/* Right — glass days card */}
-      <div className="sj-hero-glass" style={{
-        position: 'relative', zIndex: 2,
-        background: 'rgba(255,255,255,.08)',
-        backdropFilter: 'blur(10px)',
-        border: '1px solid rgba(255,255,255,.18)',
-        borderRadius: 'var(--r-lg)',
-        padding: '22px 24px',
-      }}>
-        <div style={{ fontSize: 11, letterSpacing: '0.12em', textTransform: 'uppercase', opacity: 0.7, marginBottom: 6 }}>
-          {isAssistant ? `${ownerFirstName}'s days abroad` : 'Annual days abroad'}{windowEnd ? ` · till ${windowEnd}` : ''}
-        </div>
-        <div style={{ fontFamily: 'var(--display)', fontWeight: 700, fontSize: 92, lineHeight: 0.95, letterSpacing: '-0.04em' }}>
-          {daysUsed}<span style={{ fontSize: 28, opacity: 0.6, fontWeight: 500 }}> / {daysMax}</span>
-        </div>
-        <div style={{ height: 8, borderRadius: 999, background: 'rgba(255,255,255,.15)', overflow: 'hidden', margin: '14px 0 10px' }}>
-          <div style={{ height: '100%', width: `${pct}%`, background: 'linear-gradient(90deg,var(--mint),var(--yellow) 70%,var(--coral))' }} />
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, opacity: 0.8 }}>
-          <span>Used {Math.round(pct)}%</span>
-          <span>{remaining} days remaining</span>
-        </div>
+      {/* Right — glass days cards: 12 months / 90 days and 5 years / 450 days */}
+      <div style={{ position: 'relative', zIndex: 2, display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <DaysCard
+          label={`${isAssistant ? `${ownerFirstName}'s days abroad` : 'Annual days abroad'}${windowEnd ? ` · till ${windowEnd}` : ''}`}
+          used={daysUsed}
+          max={daysMax}
+          size="large"
+        />
+        <DaysCard
+          label={`5-year days abroad${fiveYearStart && windowEnd ? ` · ${fiveYearStart} – ${windowEnd}` : ''}`}
+          used={fiveYearDays}
+          max={fiveYearMax}
+          size="small"
+        />
       </div>
     </section>
+  )
+}
+
+function DaysCard({ label, used, max, size }: { label: string; used: number; max: number; size: 'large' | 'small' }) {
+  const pct = Math.min(100, (used / max) * 100)
+  const remaining = max - used
+  const over = remaining < 0
+  return (
+    <div className="sj-hero-glass" style={{
+      background: 'rgba(255,255,255,.08)',
+      backdropFilter: 'blur(10px)',
+      border: '1px solid rgba(255,255,255,.18)',
+      borderRadius: 'var(--r-lg)',
+      padding: size === 'large' ? '22px 24px' : '16px 24px',
+    }}>
+      <div style={{ fontSize: 11, letterSpacing: '0.12em', textTransform: 'uppercase', opacity: 0.7, marginBottom: 6 }}>
+        {label}
+      </div>
+      <div style={{ fontFamily: 'var(--display)', fontWeight: 700, fontSize: size === 'large' ? 92 : 48, lineHeight: 0.95, letterSpacing: '-0.04em' }}>
+        {used}<span style={{ fontSize: size === 'large' ? 28 : 20, opacity: 0.6, fontWeight: 500 }}> / {max}</span>
+      </div>
+      <div style={{ height: 8, borderRadius: 999, background: 'rgba(255,255,255,.15)', overflow: 'hidden', margin: '14px 0 10px' }}>
+        <div style={{ height: '100%', width: `${pct}%`, background: 'linear-gradient(90deg,var(--mint),var(--yellow) 70%,var(--coral))' }} />
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, opacity: 0.8 }}>
+        <span>Used {Math.round(pct)}%</span>
+        <span>{over ? `${-remaining} days over` : `${remaining} days remaining`}</span>
+      </div>
+    </div>
   )
 }

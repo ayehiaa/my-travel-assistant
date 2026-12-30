@@ -5,7 +5,7 @@ import { createClient } from '@/lib/supabase/server'
 import DashboardClient from '@/components/dashboard/DashboardClient'
 import LandingPage from '@/components/landing/LandingPage'
 import { TripWithUsers, UserRoleRecord, ExpenseWithCategory } from '@/types/database'
-import { daysOutsideUKInWindow } from '@/lib/daysCalculator'
+import { daysAbroadInRollingWindow } from '@/lib/daysCalculator'
 
 export const metadata = {
   title: 'Sojourn — Dashboard',
@@ -81,29 +81,11 @@ export default async function DashboardPage() {
   const referenceDate = roleRow?.reference_date ?? null
   const annualMax = 90
 
-  // Rolling 12-month days abroad ending at referenceDate (same logic as Timeline/Settings)
-  let annualDaysAbroad = 0
-  if (referenceDate) {
-    const refEnd   = new Date(referenceDate)
-    const refStart = new Date(referenceDate)
-    refStart.setFullYear(refStart.getFullYear() - 1)
-    const refStartIso = refStart.toISOString()
-    const refEndIso   = refEnd.toISOString()
-
-    annualDaysAbroad = enriched
-      .filter(t => {
-        if (!t.legs.length) return false
-        const firstDep = t.legs[0].departure_at
-        const lastDep  = t.legs[t.legs.length - 1].departure_at
-        return firstDep <= refEndIso && lastDep >= refStartIso
-      })
-      .reduce((acc, t) => acc + daysOutsideUKInWindow(
-        t.legs[0].departure_at,
-        t.legs[t.legs.length - 1].departure_at,
-        refStart,
-        refEnd,
-      ), 0)
-  }
+  // Rolling windows ending at referenceDate (same logic as Timeline/Settings):
+  // 12 months against 90 days, and 5 years against 450 days.
+  const fiveYearMax = 450
+  const annualDaysAbroad   = referenceDate ? daysAbroadInRollingWindow(enriched, referenceDate, 1) : 0
+  const fiveYearDaysAbroad = referenceDate ? daysAbroadInRollingWindow(enriched, referenceDate, 5) : 0
   const atTripLimit = isAtLimit(limitsFor(user.access).maxTrips, enriched.length)
 
   const expensesByTripId = ((rawExpenses ?? []) as ExpenseWithCategory[]).reduce<Record<string, ExpenseWithCategory[]>>((acc, e) => {
@@ -129,6 +111,8 @@ export default async function DashboardPage() {
       canImportGmail={limitsFor(user.access).gmailImport}
       daysUsed={annualDaysAbroad}
       annualMax={annualMax}
+      fiveYearDays={fiveYearDaysAbroad}
+      fiveYearMax={fiveYearMax}
       referenceDate={referenceDate}
       upcoming={upcoming}
       past={past}
