@@ -146,8 +146,8 @@ export default function LandingPage() {
           {[
             {
               num: '01', title: 'Plan a trip',
-              body: 'Round-trip or multi-city up to three legs. Pick origins, destinations and morning-or-evening — we surface British Airways first, then everything else, side-by-side.',
-              pills: [{ label: 'Round trip', on: true }, { label: 'Multi-city · 3 legs', on: false }],
+              body: 'Round-trip or multi-city up to six legs. Pick origins, destinations and morning-or-evening — we surface British Airways first, then everything else, side-by-side.',
+              pills: [{ label: 'Round trip', on: true }, { label: 'Multi-city · 6 legs', on: false }],
             },
             {
               num: '02', title: 'Log past trips',

@@ -55,16 +55,14 @@ export function useFlightSearch() {
     })
   }, [])
 
-  // Multi-city only: adds a leg (max MAX_SEARCH_LEGS), auto-populating origin and, for the 3rd leg, destination.
+  // Multi-city only: adds a leg (max MAX_SEARCH_LEGS), auto-populating origin and a destination back to where the trip started.
   const addLeg = useCallback(() => {
     setLegs(prev => {
       if (prev.length >= MAX_SEARCH_LEGS) return prev
       const newLeg = defaultLeg()
       newLeg.origin = prev[prev.length - 1].destination
-      if (prev.length === 2) {
-        // 3rd leg flies home: destination = leg 1's origin
-        newLeg.destination = prev[0].origin
-      }
+      // New last leg defaults to flying home: destination = leg 1's origin
+      newLeg.destination = prev[0].origin
       return [...prev, newLeg]
     })
     setSelectedFlightsState(prev => [...prev, null])

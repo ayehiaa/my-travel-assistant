@@ -2,6 +2,6 @@
 // Matches the trip_legs.leg_order CHECK constraint (1..6).
 export const MAX_TRIP_LEGS = 6
 
-// Live flight search stays at 3 legs: each extra leg is another sequential
-// SerpAPI call, and longer itineraries can be added manually.
-export const MAX_SEARCH_LEGS = 3
+// Multi-city flight search: each leg is its own one-way search (run in
+// parallel), so it can match the saved-trip limit.
+export const MAX_SEARCH_LEGS = MAX_TRIP_LEGS
