@@ -107,7 +107,7 @@ export default function TripSummary({
       {/* Per-leg columns */}
       <div className="sj-summary-legs" style={{
         display: 'grid',
-        gridTemplateColumns: `repeat(${selectedFlights.length}, 1fr)`,
+        gridTemplateColumns: `repeat(${Math.min(selectedFlights.length, 3)}, 1fr)`,
         background: 'var(--paper)',
       }}>
         {selectedFlights.map((flight, i) => (
