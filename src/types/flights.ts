@@ -60,7 +60,7 @@ export type RoundTripSearchResponse = {
 
 export type MultiCitySearchRequest = {
   tripType: 'multi_city'
-  legs: LegSearchRequest[]  // 2–3 legs
+  legs: LegSearchRequest[]  // 2–MAX_SEARCH_LEGS (3) legs
 }
 
 export type MultiCitySearchResponse = {

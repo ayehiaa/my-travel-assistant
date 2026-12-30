@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { searchOneWay } from '@/lib/serpapi'
 import { rankAndFilter } from '@/lib/flightRanker'
 import { FlightSearchRequest, MultiCitySearchResponse, RoundTripSearchResponse } from '@/types/flights'
+import { MAX_SEARCH_LEGS } from '@/lib/tripLimits'
 
 export async function POST(request: NextRequest) {
   const supabase = await createClient()
@@ -45,8 +46,8 @@ export async function POST(request: NextRequest) {
     // multi_city
     const { legs } = body
 
-    if (!legs?.length || legs.length < 2 || legs.length > 3) {
-      return NextResponse.json({ error: 'Multi-city requires 2–3 legs' }, { status: 400 })
+    if (!legs?.length || legs.length < 2 || legs.length > MAX_SEARCH_LEGS) {
+      return NextResponse.json({ error: `Multi-city search supports 2–${MAX_SEARCH_LEGS} legs` }, { status: 400 })
     }
 
     const rawResults = await Promise.all(

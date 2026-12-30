@@ -6,6 +6,7 @@ import { useToast } from '@/context/ToastContext'
 import { Airport } from '@/types/flights'
 import { TripWithUsers } from '@/types/database'
 import AirportAutocomplete from '@/components/search/AirportAutocomplete'
+import { MAX_TRIP_LEGS } from '@/lib/tripLimits'
 
 type Props = {
   onClose: () => void
@@ -97,7 +98,8 @@ export default function AddPastTripModal({ onClose, tripToEdit, isUpcoming }: Pr
   function addLeg() {
     setMcLegs(prev => {
       const newFrom = prev[prev.length - 1].to
-      const newTo   = prev.length === 2 ? prev[0].from : null
+      // New last leg defaults to heading back to where the trip started
+      const newTo   = prev[0].from
       return [...prev, { from: newFrom, to: newTo, date: '' }]
     })
   }
@@ -417,7 +419,7 @@ export default function AddPastTripModal({ onClose, tripToEdit, isUpcoming }: Pr
               ))}
 
               {/* Add leg button */}
-              {mcLegs.length < 3 && (
+              {mcLegs.length < MAX_TRIP_LEGS && (
                 <button
                   onClick={addLeg}
                   style={{
