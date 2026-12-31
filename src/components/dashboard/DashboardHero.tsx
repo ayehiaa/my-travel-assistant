@@ -9,19 +9,20 @@ interface Props {
   isAssistant: boolean
   daysUsed: number
   daysMax: number
-  fiveYearDays: number
-  fiveYearMax: number
+  longYears: number
+  longDays: number
+  longMax: number
   referenceDate: string | null
   onLogPastTrip: () => void
   onImportFromGmail?: () => void
 }
 
-export default function DashboardHero({ firstName, ownerFirstName, isAssistant, daysUsed, daysMax, fiveYearDays, fiveYearMax, referenceDate, onLogPastTrip, onImportFromGmail }: Props) {
+export default function DashboardHero({ firstName, ownerFirstName, isAssistant, daysUsed, daysMax, longYears, longDays, longMax, referenceDate, onLogPastTrip, onImportFromGmail }: Props) {
   const windowEnd = referenceDate
     ? new Date(referenceDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
     : null
-  const fiveYearStart = referenceDate
-    ? rollingWindowStart(referenceDate, 5).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  const longStart = referenceDate
+    ? rollingWindowStart(referenceDate, longYears).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
     : null
 
   return (
@@ -88,7 +89,7 @@ export default function DashboardHero({ firstName, ownerFirstName, isAssistant, 
         </div>
       </div>
 
-      {/* Right — glass days cards: 12 months / 90 days and 5 years / 450 days */}
+      {/* Right — glass days cards: 12 months / 90 days and 3 or 5 years (270 / 450 days) */}
       <div style={{ position: 'relative', zIndex: 2, display: 'flex', flexDirection: 'column', gap: 14 }}>
         <DaysCard
           label={`${isAssistant ? `${ownerFirstName}'s days abroad` : 'Annual days abroad'}${windowEnd ? ` · till ${windowEnd}` : ''}`}
@@ -97,9 +98,9 @@ export default function DashboardHero({ firstName, ownerFirstName, isAssistant, 
           size="large"
         />
         <DaysCard
-          label={`5-year days abroad${fiveYearStart && windowEnd ? ` · ${fiveYearStart} – ${windowEnd}` : ''}`}
-          used={fiveYearDays}
-          max={fiveYearMax}
+          label={`${longYears}-year days abroad${longStart && windowEnd ? ` · ${longStart} – ${windowEnd}` : ''}`}
+          used={longDays}
+          max={longMax}
           size="small"
         />
       </div>
