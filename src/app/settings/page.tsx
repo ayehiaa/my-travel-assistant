@@ -8,6 +8,8 @@ import { UserRoleRecord } from '@/types/database'
 import { daysOutsideUKInWindow } from '@/lib/daysCalculator'
 import AssistantsManager from '@/components/settings/AssistantsManager'
 import ReferenceDateSettings from '@/components/settings/ReferenceDateSettings'
+import { readRouteYears } from '@/lib/residenceRoute'
+import ResidenceRouteSettings from '@/components/settings/ResidenceRouteSettings'
 
 export const metadata = {
   title: 'Settings — Sojourn',
@@ -77,6 +79,14 @@ export default async function SettingsPage() {
     .single()
 
   const referenceDate = roleRow?.reference_date ?? null
+
+  // Separate query so a missing column (migration not yet run) falls back to 5 years
+  const { data: routeRow } = await supabase
+    .from('user_roles')
+    .select('residence_route_years')
+    .eq('user_id', user.id)
+    .maybeSingle()
+  const routeYears = readRouteYears(routeRow?.residence_route_years)
 
   // Compute annual days abroad for the reference date meter
   let annualDaysAbroad: number | null = null
@@ -195,6 +205,7 @@ export default async function SettingsPage() {
             initialDate={referenceDate}
             annualDaysAbroad={annualDaysAbroad}
           />
+          <ResidenceRouteSettings initialYears={routeYears} />
         </section>
 
         {/* Linked assistants */}

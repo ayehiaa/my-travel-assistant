@@ -7,6 +7,7 @@ import DashboardHero from './DashboardHero'
 import UpcomingTrips from './UpcomingTrips'
 import PastTrips from './PastTrips'
 import AddPastTripModal from './AddPastTripModal'
+import type { RouteYears } from '@/lib/residenceRoute'
 
 interface Props {
   firstName: string
@@ -16,8 +17,9 @@ interface Props {
   canImportGmail: boolean
   daysUsed: number
   annualMax: number
-  fiveYearDays: number
-  fiveYearMax: number
+  longYears: RouteYears
+  longDays: number
+  longMax: number
   referenceDate: string | null
   upcoming: TripWithUsers[]
   past: TripWithUsers[]
@@ -27,7 +29,7 @@ interface Props {
 }
 
 export default function DashboardClient({
-  firstName, ownerFirstName, isAssistant, canImportGmail, daysUsed, annualMax, fiveYearDays, fiveYearMax, referenceDate,
+  firstName, ownerFirstName, isAssistant, canImportGmail, daysUsed, annualMax, longYears, longDays, longMax, referenceDate,
   upcoming, past, canDelete, atTripLimit, expensesByTripId,
 }: Props) {
   const [showModal, setShowModal] = useState(false)
@@ -53,8 +55,9 @@ export default function DashboardClient({
         isAssistant={isAssistant}
         daysUsed={daysUsed}
         daysMax={annualMax}
-        fiveYearDays={fiveYearDays}
-        fiveYearMax={fiveYearMax}
+        longYears={longYears}
+        longDays={longDays}
+        longMax={longMax}
         referenceDate={referenceDate}
         onLogPastTrip={() => setShowModal(true)}
         onImportFromGmail={canImportGmail ? handleImportFromGmail : undefined}

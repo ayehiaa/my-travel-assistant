@@ -6,6 +6,7 @@ import DashboardClient from '@/components/dashboard/DashboardClient'
 import LandingPage from '@/components/landing/LandingPage'
 import { TripWithUsers, UserRoleRecord, ExpenseWithCategory } from '@/types/database'
 import { daysAbroadInRollingWindow } from '@/lib/daysCalculator'
+import { readRouteYears, routeAllowanceDays } from '@/lib/residenceRoute'
 
 export const metadata = {
   title: 'Sojourn — Dashboard',
@@ -81,11 +82,19 @@ export default async function DashboardPage() {
   const referenceDate = roleRow?.reference_date ?? null
   const annualMax = 90
 
+  // Separate query so a missing column (migration not yet run) falls back to 5 years
+  const { data: routeRow } = await supabase
+    .from('user_roles')
+    .select('residence_route_years')
+    .eq('user_id', activeMainAccountId)
+    .maybeSingle()
+  const routeYears = readRouteYears(routeRow?.residence_route_years)
+
   // Rolling windows ending at referenceDate (same logic as Timeline/Settings):
-  // 12 months against 90 days, and 5 years against 450 days.
-  const fiveYearMax = 450
-  const annualDaysAbroad   = referenceDate ? daysAbroadInRollingWindow(enriched, referenceDate, 1) : 0
-  const fiveYearDaysAbroad = referenceDate ? daysAbroadInRollingWindow(enriched, referenceDate, 5) : 0
+  // 12 months against 90 days, and the 3- or 5-year route (270 / 450 days).
+  const longMax = routeAllowanceDays(routeYears)
+  const annualDaysAbroad = referenceDate ? daysAbroadInRollingWindow(enriched, referenceDate, 1) : 0
+  const longDaysAbroad   = referenceDate ? daysAbroadInRollingWindow(enriched, referenceDate, routeYears) : 0
   const atTripLimit = isAtLimit(limitsFor(user.access).maxTrips, enriched.length)
 
   const expensesByTripId = ((rawExpenses ?? []) as ExpenseWithCategory[]).reduce<Record<string, ExpenseWithCategory[]>>((acc, e) => {
@@ -111,8 +120,9 @@ export default async function DashboardPage() {
       canImportGmail={limitsFor(user.access).gmailImport}
       daysUsed={annualDaysAbroad}
       annualMax={annualMax}
-      fiveYearDays={fiveYearDaysAbroad}
-      fiveYearMax={fiveYearMax}
+      longYears={routeYears}
+      longDays={longDaysAbroad}
+      longMax={longMax}
       referenceDate={referenceDate}
       upcoming={upcoming}
       past={past}
